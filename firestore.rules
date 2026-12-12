@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isResponder() {
+      return isSignedIn() && userDoc(request.auth.uid).role == 'RESPONDER';
+    }
+
+    function isAuthorizedResponderForUser(targetUid) {
+      return isResponder() &&
+        exists(/databases/$(database)/documents/users/$(targetUid)) &&
+        userDoc(targetUid).trustedContactIds != null &&
+        request.auth.uid in userDoc(targetUid).trustedContactIds;
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAuthorizedResponderForUser(uid));
+      allow create, update: if isSignedIn() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    match /sosAlerts/{alertId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAuthorizedResponderForUser(resource.data.userId)
+      );
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAuthorizedResponderForUser(resource.data.userId)
+      );
+      allow delete: if false;
+    }
+
+    match /incidents/{incidentId} {
+      allow read: if isResponder();
+      allow write: if false;
+    }
+
+    match /locationUpdates/{updateId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAuthorizedResponderForUser(resource.data.userId)
+      );
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /responderActions/{actionId} {
+      allow read: if isSignedIn();
+      allow create: if isResponder() && request.resource.data.responderId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}
