@@ -1,28 +1,84 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useColorScheme } from 'react-native';
 import { getThemeColors } from '../constants/theme';
-import { SetupStatusScreen } from '../screens/SetupStatusScreen';
-import type { RootStackParamList } from './types';
+import { useAuth } from '../hooks/useAuth';
+import { LoginScreen } from '../screens/auth/LoginScreen';
+import { RegisterScreen } from '../screens/auth/RegisterScreen';
+import { SplashScreen } from '../screens/auth/SplashScreen';
+import { ResponderHomeScreen } from '../screens/responder/ResponderHomeScreen';
+import { ProfileSettingsScreen } from '../screens/user/ProfileSettingsScreen';
+import { UserHomeScreen } from '../screens/user/UserHomeScreen';
+import type {
+  AuthStackParamList,
+  ResponderStackParamList,
+  UserStackParamList,
+} from './types';
 
-const Stack = createNativeStackNavigator<RootStackParamList>();
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
+const UserStack = createNativeStackNavigator<UserStackParamList>();
+const ResponderStack = createNativeStackNavigator<ResponderStackParamList>();
 
 export function RootNavigator() {
   const palette = getThemeColors(useColorScheme());
+  const { user, initializing } = useAuth();
+
+  const commonHeader = {
+    headerStyle: { backgroundColor: palette.surface },
+    headerTintColor: palette.textPrimary,
+    headerTitleStyle: { fontWeight: '700' as const },
+    contentStyle: { backgroundColor: palette.background },
+  };
+
+  if (initializing) {
+    return <SplashScreen />;
+  }
+
+  if (!user) {
+    return (
+      <AuthStack.Navigator screenOptions={commonHeader}>
+        <AuthStack.Screen
+          name="Login"
+          component={LoginScreen}
+          options={{ title: 'SOS Guard — Sign In' }}
+        />
+        <AuthStack.Screen
+          name="Register"
+          component={RegisterScreen}
+          options={{ title: 'Create Account' }}
+        />
+      </AuthStack.Navigator>
+    );
+  }
+
+  if (user.role === 'RESPONDER') {
+    return (
+      <ResponderStack.Navigator screenOptions={commonHeader}>
+        <ResponderStack.Screen
+          name="ResponderHome"
+          component={ResponderHomeScreen}
+          options={{ title: 'Responder Console' }}
+        />
+        <ResponderStack.Screen
+          name="ProfileSettings"
+          component={ProfileSettingsScreen}
+          options={{ title: 'Profile & Settings' }}
+        />
+      </ResponderStack.Navigator>
+    );
+  }
 
   return (
-    <Stack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: palette.surface },
-        headerTintColor: palette.textPrimary,
-        headerTitleStyle: { fontWeight: '700' },
-        contentStyle: { backgroundColor: palette.background },
-      }}
-    >
-      <Stack.Screen
-        name="SetupStatus"
-        component={SetupStatusScreen}
-        options={{ title: 'SOS Guard Setup' }}
+    <UserStack.Navigator screenOptions={commonHeader}>
+      <UserStack.Screen
+        name="UserHome"
+        component={UserHomeScreen}
+        options={{ title: 'SOS Guard' }}
       />
-    </Stack.Navigator>
+      <UserStack.Screen
+        name="ProfileSettings"
+        component={ProfileSettingsScreen}
+        options={{ title: 'Profile & Settings' }}
+      />
+    </UserStack.Navigator>
   );
 }
