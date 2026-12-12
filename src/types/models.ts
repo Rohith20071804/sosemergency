@@ -1,4 +1,29 @@
-export type UserRole = 'USER' | 'RESPONDER';
+export type UserRole =
+  | 'USER'
+  | 'RESPONDER'
+  | 'POLICE_RESPONDER'
+  | 'FIRE_RESPONDER'
+  | 'MEDICAL_RESPONDER'
+  | 'ADMIN';
+
+export type DepartmentType = 'POLICE' | 'FIRE' | 'MEDICAL';
+
+export type DepartmentEmergencyCategory =
+  | 'Personal Safety / Assault'
+  | 'Fire Accident'
+  | 'Road Accident'
+  | 'Medical Emergency'
+  | 'Harassment'
+  | 'Multiple Emergencies'
+  | 'Other Emergency';
+
+export type DepartmentResponseStatus =
+  | 'Alert Received'
+  | 'Acknowledged'
+  | 'Response Team Assigned'
+  | 'Team En Route'
+  | 'Assistance Provided'
+  | 'Resolved';
 
 export type TrustedPriority = 'PRIMARY' | 'SECONDARY';
 
@@ -29,7 +54,13 @@ export interface UserProfile {
   trustedContacts: TrustedContact[];
 }
 
-export type EmergencyCategory = 'Medical' | 'Accident' | 'Harassment' | 'Fire' | 'General';
+export type EmergencyCategory =
+  | 'Medical'
+  | 'Accident'
+  | 'Harassment'
+  | 'Fire'
+  | 'General'
+  | DepartmentEmergencyCategory;
 
 export interface SOSAlert {
   alertId: string;
@@ -44,6 +75,8 @@ export interface SOSAlert {
   sharingStopped: boolean;
   note?: string;
   category?: EmergencyCategory;
+  categories?: EmergencyCategory[];
+  targetDepartments?: DepartmentType[];
   timestamp: number;
   status: SOSStatus;
   acknowledgedBy: string | null;
@@ -52,6 +85,68 @@ export interface SOSAlert {
   createdAt: number;
   resolvedAt: number | null;
   cancelledAt: number | null;
+}
+
+export interface DepartmentRecord {
+  departmentId: string;
+  departmentName: string;
+  departmentType: DepartmentType;
+  testAccountIds: string[];
+  activeStatus: boolean;
+}
+
+export interface DepartmentAlertMemberSummary {
+  alertId: string;
+  userId: string;
+  userName: string;
+  status: SOSStatus;
+  latitude: number | null;
+  longitude: number | null;
+  batteryPercentage: number | null;
+  sharingStopped: boolean;
+  contactEmail?: string;
+}
+
+export interface DepartmentNotification {
+  notificationId: string;
+  incidentId: string;
+  alertId: string;
+  departmentId: string;
+  departmentType: DepartmentType;
+  emergencyCategory: string;
+  emergencyCategories: string[];
+  emergencyDescription: string;
+  userId: string;
+  userName: string;
+  memberAlerts: DepartmentAlertMemberSummary[];
+  latitude: number | null;
+  longitude: number | null;
+  locationLink: string | null;
+  batteryPercentage: number | null;
+  contactDetails: string | null;
+  notificationStatus: 'DELIVERED' | 'SIMULATED_ONLY';
+  acknowledgedAt: number | null;
+  responderId: string | null;
+  responderName: string | null;
+  responseStatus: DepartmentResponseStatus;
+  responseNotes?: string;
+  createdAt: number;
+  updatedAt: number;
+  isSimulated: true;
+}
+
+export interface DepartmentResponseRecord {
+  responseId: string;
+  notificationId: string;
+  incidentId: string;
+  departmentId: string;
+  departmentType: DepartmentType;
+  responderId: string;
+  responderName: string;
+  responseStatus: DepartmentResponseStatus;
+  timestamp: number;
+  notes: string;
+  isSimulated: true;
 }
 
 export interface Incident {

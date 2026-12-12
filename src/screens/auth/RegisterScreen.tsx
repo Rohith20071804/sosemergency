@@ -122,7 +122,16 @@ export function RegisterScreen({ navigation }: Props) {
         <View style={styles.fieldGroup}>
           <Text style={[styles.label, { color: palette.textSecondary }]}>Account Role</Text>
           <View style={styles.roleRow}>
-            {(['USER', 'RESPONDER'] as const).map((option) => {
+            {(
+              [
+                ['USER', 'Normal User'],
+                ['RESPONDER', 'Trusted Responder'],
+                ['POLICE_RESPONDER', 'Police Dept'],
+                ['FIRE_RESPONDER', 'Fire Dept'],
+                ['MEDICAL_RESPONDER', 'Medical Dept'],
+                ['ADMIN', 'Admin'],
+              ] as const
+            ).map(([option, label]) => {
               const selected = role === option;
               return (
                 <Pressable
@@ -146,9 +155,7 @@ export function RegisterScreen({ navigation }: Props) {
                     },
                   ]}
                 >
-                  <Text style={[styles.roleText, { color: palette.textPrimary }]}>
-                    {option === 'USER' ? 'Normal User' : 'Trusted Responder'}
-                  </Text>
+                  <Text style={[styles.roleText, { color: palette.textPrimary }]}>{label}</Text>
                 </Pressable>
               );
             })}
@@ -218,11 +225,13 @@ const styles = StyleSheet.create({
   },
   roleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
   },
   roleBtn: {
-    flex: 1,
-    minHeight: 48,
+    flexGrow: 1,
+    minWidth: '47%',
+    minHeight: 46,
     borderWidth: 1.5,
     borderRadius: RADII.md,
     alignItems: 'center',

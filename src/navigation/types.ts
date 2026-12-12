@@ -23,3 +23,9 @@ export type ResponderStackParamList = {
   JudgeDemo: undefined;
   ProfileSettings: undefined;
 };
+
+export type DepartmentStackParamList = {
+  DepartmentDashboard: undefined;
+  JudgeDemo: undefined;
+  ProfileSettings: undefined;
+};

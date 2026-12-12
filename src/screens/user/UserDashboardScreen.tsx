@@ -25,12 +25,18 @@ import {
   watchLivePosition,
   type SampleCoordinate,
 } from '../../services/location/locationService';
+import {
+  DEPARTMENT_EMERGENCY_CATEGORIES,
+  resolveDepartmentsForCategories,
+} from '../../services/department/departmentNotificationService';
 import { getActiveSOSForUser, triggerSOSAlert } from '../../services/sos/sosService';
-import type { EmergencyCategory, SOSAlert } from '../../types/models';
+import type {
+  DepartmentEmergencyCategory,
+  DepartmentType,
+  SOSAlert,
+} from '../../types/models';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'UserDashboard'>;
-
-const CATEGORIES: EmergencyCategory[] = ['General', 'Medical', 'Accident', 'Harassment', 'Fire'];
 
 export function UserDashboardScreen({ navigation }: Props) {
   const palette = getThemeColors(useColorScheme());
@@ -45,11 +51,41 @@ export function UserDashboardScreen({ navigation }: Props) {
     isSimulated: true,
   });
   const [activeAlert, setActiveAlert] = useState<SOSAlert | null>(null);
-  const [category, setCategory] = useState<EmergencyCategory>('General');
+  const [selectedCategories, setSelectedCategories] = useState<DepartmentEmergencyCategory[]>([
+    'Personal Safety / Assault',
+  ]);
+  const [otherDepartments, setOtherDepartments] = useState<DepartmentType[]>(['POLICE']);
   const [note, setNote] = useState('');
   const [journeyRemainingS, setJourneyRemainingS] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const resolvedDepartments = resolveDepartmentsForCategories({
+    categories: selectedCategories,
+    explicitDepartments:
+      selectedCategories.includes('Other Emergency') ||
+      selectedCategories.includes('Multiple Emergencies')
+        ? otherDepartments
+        : undefined,
+  });
+
+  const toggleCategory = (cat: DepartmentEmergencyCategory) => {
+    setSelectedCategories((prev) => {
+      if (prev.includes(cat)) {
+        return prev.length > 1 ? prev.filter((c) => c !== cat) : prev;
+      }
+      return [...prev, cat];
+    });
+  };
+
+  const toggleDepartment = (dept: DepartmentType) => {
+    setOtherDepartments((prev) => {
+      if (prev.includes(dept)) {
+        return prev.length > 1 ? prev.filter((d) => d !== dept) : prev;
+      }
+      return [...prev, dept];
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -93,7 +129,9 @@ export function UserDashboardScreen({ navigation }: Props) {
           batterySimulated: battery.batterySimulated,
           isSimulatedLocation: liveLocation.isSimulated,
           initialStatus: 'PENDING',
-          category,
+          category: selectedCategories[0],
+          categories: selectedCategories,
+          targetDepartments: resolvedDepartments,
           note: note.trim() || 'Safe-journey check-in timer expired',
         })
           .then((pending) => {
@@ -106,7 +144,7 @@ export function UserDashboardScreen({ navigation }: Props) {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [journeyRemainingS, activeAlert, user, liveLocation, battery, category, note, navigation]);
+  }, [journeyRemainingS, activeAlert, user, liveLocation, battery, selectedCategories, resolvedDepartments, note, navigation]);
 
   const handleSOSPress = async () => {
     if (!user || busy) return;
@@ -132,7 +170,9 @@ export function UserDashboardScreen({ navigation }: Props) {
         batterySimulated: battery.batterySimulated,
         isSimulatedLocation: liveLocation.isSimulated,
         initialStatus: 'PENDING',
-        category,
+        category: selectedCategories[0],
+        categories: selectedCategories,
+        targetDepartments: resolvedDepartments,
         note: note.trim() || undefined,
       });
       setActiveAlert(pending);
@@ -203,15 +243,15 @@ export function UserDashboardScreen({ navigation }: Props) {
       {!activeAlert && (
         <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
-            Emergency Type &amp; Note (Optional)
+            Emergency Category (Multi-Select) &amp; Auto-Department Dispatch
           </Text>
           <View style={styles.chipRow}>
-            {CATEGORIES.map((cat) => {
-              const selected = category === cat;
+            {DEPARTMENT_EMERGENCY_CATEGORIES.map(({ category: cat }) => {
+              const selected = selectedCategories.includes(cat);
               return (
                 <Pressable
                   key={cat}
-                  onPress={() => setCategory(cat)}
+                  onPress={() => toggleCategory(cat)}
                   style={[
                     styles.catChip,
                     {
@@ -225,10 +265,38 @@ export function UserDashboardScreen({ navigation }: Props) {
               );
             })}
           </View>
+          {(selectedCategories.includes('Other Emergency') ||
+            selectedCategories.includes('Multiple Emergencies')) && (
+            <View style={styles.chipRow}>
+              {(['POLICE', 'FIRE', 'MEDICAL'] as const).map((dept) => {
+                const selected = otherDepartments.includes(dept);
+                return (
+                  <Pressable
+                    key={dept}
+                    onPress={() => toggleDepartment(dept)}
+                    style={[
+                      styles.catChip,
+                      {
+                        borderColor: selected ? palette.responderBlue : palette.border,
+                        backgroundColor: selected ? palette.responderBlueSoft : palette.background,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.catChipText, { color: palette.textPrimary }]}>
+                      + {dept}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          <Text style={[styles.subText, { color: palette.responderBlue }]}>
+            Auto-Notified Simulated Departments: {resolvedDepartments.join(' + ')}
+          </Text>
           <TextInput
             value={note}
             onChangeText={setNote}
-            placeholder="Describe emergency (e.g. Feeling unsafe near gate)..."
+            placeholder="Describe emergency (e.g. Road collision near gate)..."
             placeholderTextColor={palette.textSecondary}
             style={[
               styles.input,

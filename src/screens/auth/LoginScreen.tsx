@@ -165,6 +165,32 @@ export function LoginScreen({ navigation }: Props) {
               </Text>
             </Pressable>
           </View>
+          <View style={styles.demoRow}>
+            <Pressable
+              onPress={() => handleLogin('police@sos.sim', 'password123')}
+              style={[styles.demoBtn, { backgroundColor: palette.responderBlueSoft, borderColor: palette.responderBlue }]}
+            >
+              <Text style={[styles.demoBtnText, { color: palette.textPrimary }]}>
+                Police Dept
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => handleLogin('fire@sos.sim', 'password123')}
+              style={[styles.demoBtn, { backgroundColor: palette.emergencyRedSoft, borderColor: palette.emergencyRed }]}
+            >
+              <Text style={[styles.demoBtnText, { color: palette.textPrimary }]}>
+                Fire Dept
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => handleLogin('medical@sos.sim', 'password123')}
+              style={[styles.demoBtn, { backgroundColor: palette.emeraldSoft, borderColor: palette.emerald }]}
+            >
+              <Text style={[styles.demoBtnText, { color: palette.textPrimary }]}>
+                Medical Dept
+              </Text>
+            </Pressable>
+          </View>
         </View>
       )}
 

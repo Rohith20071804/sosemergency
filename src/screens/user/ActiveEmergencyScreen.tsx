@@ -10,6 +10,7 @@ import { getThemeColors, RADII, SPACING } from '../../constants/theme';
 import { useAuth } from '../../hooks/useAuth';
 import type { UserStackParamList } from '../../navigation/types';
 import { readDeviceBattery } from '../../services/location/batteryService';
+import { simulatedDepartmentNotificationService } from '../../services/department/departmentNotificationService';
 import {
   listLocationTrajectory,
   recordLocationUpdate,
@@ -21,7 +22,7 @@ import {
   resolveSOSAlert,
   stopSharingForSOS,
 } from '../../services/sos/sosService';
-import type { LocationUpdate, SOSAlert } from '../../types/models';
+import type { DepartmentNotification, LocationUpdate, SOSAlert } from '../../types/models';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'ActiveEmergency'>;
 
@@ -29,6 +30,7 @@ export function ActiveEmergencyScreen({ navigation, route }: Props) {
   const palette = getThemeColors(useColorScheme());
   const { user } = useAuth();
   const [alert, setAlert] = useState<SOSAlert | null>(null);
+  const [deptNotifications, setDeptNotifications] = useState<DepartmentNotification[]>([]);
   const [trajectory, setTrajectory] = useState<LocationUpdate[]>([]);
   const [streamMode, setStreamMode] = useState<LocationMode>('SIM_WALKING');
   const [autoStream, setAutoStream] = useState(true);
@@ -38,21 +40,39 @@ export function ActiveEmergencyScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     let active = true;
-    getSOSAlertById(route.params.alertId).then(async (found) => {
+    const syncDeptStatus = async () => {
+      if (!user) return;
+      const found = await getSOSAlertById(route.params.alertId);
       if (!active) return;
       setAlert(found);
       if (found) {
-        const pts = await listLocationTrajectory(found.alertId, found.sharingStopped);
+        const [pts, depts] = await Promise.all([
+          listLocationTrajectory(found.alertId, found.sharingStopped),
+          simulatedDepartmentNotificationService.listNotificationsForActor(user),
+        ]);
         if (active) {
-          setTrajectory(pts);
-          stepRef.current = pts.length;
+          if (pts.length > 0) {
+            setTrajectory(pts);
+            stepRef.current = pts.length;
+          }
+          setDeptNotifications(
+            depts.filter(
+              (d) =>
+                d.alertId === found.alertId ||
+                (found.incidentId !== null && d.incidentId === found.incidentId) ||
+                d.memberAlerts.some((m) => m.alertId === found.alertId)
+            )
+          );
         }
       }
-    });
+    };
+    void syncDeptStatus();
+    const poll = setInterval(() => void syncDeptStatus(), 3000);
     return () => {
       active = false;
+      clearInterval(poll);
     };
-  }, [route.params.alertId]);
+  }, [route.params.alertId, user]);
 
   useEffect(() => {
     if (!autoStream || !alert || alert.sharingStopped || alert.status === 'RESOLVED' || alert.status === 'CANCELLED') {
@@ -180,6 +200,38 @@ export function ActiveEmergencyScreen({ navigation, route }: Props) {
           {alert.note && (
             <Text style={[styles.meta, { color: palette.textPrimary }]}>Note: {alert.note}</Text>
           )}
+        </View>
+      )}
+
+      {deptNotifications.length > 0 && (
+        <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.responderBlue }]}>
+          <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
+            Simulated Department Dispatch Status
+          </Text>
+          {deptNotifications.map((dn) => (
+            <View
+              key={dn.notificationId}
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: palette.border,
+                paddingTop: 6,
+                gap: 2,
+              }}
+            >
+              <Text style={[styles.meta, { color: palette.textPrimary, fontWeight: '700' }]}>
+                {dn.departmentType} Department &bull; {dn.notificationStatus} (SIMULATED)
+              </Text>
+              <Text style={[styles.meta, { color: palette.responderBlue }]}>
+                Response Status: {dn.responseStatus}
+                {dn.responderName ? ` (Assigned: ${dn.responderName})` : ''}
+              </Text>
+              {dn.responseNotes && (
+                <Text style={[styles.meta, { color: palette.textSecondary }]}>
+                  Dispatch Note: {dn.responseNotes}
+                </Text>
+              )}
+            </View>
+          ))}
         </View>
       )}
 

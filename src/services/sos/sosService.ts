@@ -10,7 +10,14 @@ import {
   where,
 } from 'firebase/firestore';
 import { isFirebaseConfigured } from '../../constants/config';
-import type { EmergencyCategory, SOSAlert, SOSStatus, UserProfile } from '../../types/models';
+import type {
+  DepartmentType,
+  EmergencyCategory,
+  SOSAlert,
+  SOSStatus,
+  UserProfile,
+} from '../../types/models';
+import { simulatedDepartmentNotificationService } from '../department/departmentNotificationService';
 import { getFirebaseServices } from '../firebase/config';
 import {
   assignAlertToIncident,
@@ -33,6 +40,8 @@ export interface TriggerSOSInput {
   initialStatus?: 'PENDING' | 'ACTIVE';
   note?: string;
   category?: EmergencyCategory;
+  categories?: EmergencyCategory[];
+  targetDepartments?: DepartmentType[];
 }
 
 async function loadSimAlerts(): Promise<SOSAlert[]> {
@@ -97,7 +106,12 @@ export async function triggerSOSAlert(input: TriggerSOSInput): Promise<SOSAlert>
         isSimulatedLocation: input.isSimulatedLocation,
         sharingStopped: false,
         note: input.note,
-        category: input.category ?? 'General',
+        category: input.category ?? input.categories?.[0] ?? 'Personal Safety / Assault',
+        categories: input.categories && input.categories.length > 0 ? input.categories : undefined,
+        targetDepartments:
+          input.targetDepartments && input.targetDepartments.length > 0
+            ? input.targetDepartments
+            : undefined,
         timestamp: now,
         status: input.initialStatus ?? 'PENDING',
         acknowledgedBy: null,
@@ -135,7 +149,12 @@ export async function triggerSOSAlert(input: TriggerSOSInput): Promise<SOSAlert>
       isSimulatedLocation: input.isSimulatedLocation,
       sharingStopped: false,
       note: input.note,
-      category: input.category ?? 'General',
+      category: input.category ?? input.categories?.[0] ?? 'Personal Safety / Assault',
+      categories: input.categories && input.categories.length > 0 ? input.categories : undefined,
+      targetDepartments:
+        input.targetDepartments && input.targetDepartments.length > 0
+          ? input.targetDepartments
+          : undefined,
       timestamp: now,
       status: input.initialStatus ?? 'PENDING',
       acknowledgedBy: null,
@@ -191,9 +210,11 @@ export async function activatePendingSOS(
     await saveSimAlerts(alerts);
   }
 
+  let incidentIdForDept = `inc_nogps_${activated.alertId}`;
   if (activated.latitude !== null && activated.longitude !== null) {
     const incident = await assignAlertToIncident(activated);
     activated = { ...activated, incidentId: incident.incidentId };
+    incidentIdForDept = incident.incidentId;
 
     const primaryContacts =
       ownerProfile?.trustedContacts.filter((c) => c.priority === 'PRIMARY') ?? [];
@@ -207,6 +228,12 @@ export async function activatePendingSOS(
       });
     }
   }
+
+  await simulatedDepartmentNotificationService.dispatchDepartmentNotifications({
+    alert: activated,
+    ownerProfile,
+    incidentId: incidentIdForDept,
+  });
 
   return activated;
 }
@@ -272,6 +299,7 @@ export async function resolveSOSAlert(alertId: string, ownerUid: string): Promis
     };
     await setDoc(ref, updated);
     await refreshIncidentStatusAfterAlertChange(updated.incidentId);
+    await simulatedDepartmentNotificationService.syncAlertUpdate(updated);
     return updated;
   }
 
@@ -290,6 +318,7 @@ export async function resolveSOSAlert(alertId: string, ownerUid: string): Promis
   alerts[idx] = updated;
   await saveSimAlerts(alerts);
   await refreshIncidentStatusAfterAlertChange(updated.incidentId);
+  await simulatedDepartmentNotificationService.syncAlertUpdate(updated);
   return updated;
 }
 
@@ -303,6 +332,7 @@ export async function stopSharingForSOS(alertId: string, ownerUid: string): Prom
     if (alert.userId !== ownerUid) throw new Error('Only the SOS owner can stop sharing.');
     const updated: SOSAlert = { ...alert, sharingStopped: true };
     await setDoc(ref, updated);
+    await simulatedDepartmentNotificationService.syncAlertUpdate(updated);
     return updated;
   }
 
@@ -314,6 +344,7 @@ export async function stopSharingForSOS(alertId: string, ownerUid: string): Prom
   const updated: SOSAlert = { ...alert, sharingStopped: true };
   alerts[idx] = updated;
   await saveSimAlerts(alerts);
+  await simulatedDepartmentNotificationService.syncAlertUpdate(updated);
   return updated;
 }
 

@@ -65,6 +65,50 @@ const DEFAULT_SIM_USERS: StoredSimUser[] = [
     },
     password: 'password123',
   },
+  {
+    profile: {
+      uid: 'sim_dept_police',
+      name: 'Inspector Arjun (Police Dept)',
+      email: 'police@sos.sim',
+      role: 'POLICE_RESPONDER',
+      createdAt: 1700000004000,
+      trustedContacts: [],
+    },
+    password: 'password123',
+  },
+  {
+    profile: {
+      uid: 'sim_dept_fire',
+      name: 'Chief Meera (Fire Dept)',
+      email: 'fire@sos.sim',
+      role: 'FIRE_RESPONDER',
+      createdAt: 1700000005000,
+      trustedContacts: [],
+    },
+    password: 'password123',
+  },
+  {
+    profile: {
+      uid: 'sim_dept_medical',
+      name: 'Dr. Kavya (Medical Dept)',
+      email: 'medical@sos.sim',
+      role: 'MEDICAL_RESPONDER',
+      createdAt: 1700000006000,
+      trustedContacts: [],
+    },
+    password: 'password123',
+  },
+  {
+    profile: {
+      uid: 'sim_admin_ops',
+      name: 'Admin Ops (Coordinator)',
+      email: 'admin@sos.sim',
+      role: 'ADMIN',
+      createdAt: 1700000007000,
+      trustedContacts: [],
+    },
+    password: 'password123',
+  },
 ];
 
 async function loadSimUsers(): Promise<StoredSimUser[]> {
@@ -75,7 +119,16 @@ async function loadSimUsers(): Promise<StoredSimUser[]> {
   }
   try {
     const parsed = JSON.parse(raw) as StoredSimUser[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_SIM_USERS;
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_SIM_USERS;
+    const missing = DEFAULT_SIM_USERS.filter(
+      (def) => !parsed.some((p) => p.profile.uid === def.profile.uid)
+    );
+    if (missing.length > 0) {
+      const merged = [...parsed, ...missing];
+      await AsyncStorage.setItem(SIM_USERS_KEY, JSON.stringify(merged));
+      return merged;
+    }
+    return parsed;
   } catch {
     return DEFAULT_SIM_USERS;
   }
@@ -108,7 +161,7 @@ export async function registerUser(input: RegisterInput): Promise<UserProfile> {
   if (passErr) throw new Error(passErr);
 
   if (!validateRole(input.role)) {
-    throw new Error('Select either Normal User or Responder role.');
+    throw new Error('Select a valid user, responder, department, or admin role.');
   }
 
   const normalizedEmail = input.email.trim().toLowerCase();

@@ -7,6 +7,10 @@ const DEMO_ACCOUNTS = [
   { email: 'rohan@sos.sim', label: 'Rohan (User)' },
   { email: 'priya@sos.sim', label: 'Priya (Primary)' },
   { email: 'vikram@sos.sim', label: 'Vikram (Secondary)' },
+  { email: 'police@sos.sim', label: 'Police Dept' },
+  { email: 'fire@sos.sim', label: 'Fire Dept' },
+  { email: 'medical@sos.sim', label: 'Medical Dept' },
+  { email: 'admin@sos.sim', label: 'Admin' },
 ] as const;
 
 export function QuickRoleBar() {

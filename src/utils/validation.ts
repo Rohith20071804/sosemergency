@@ -1,4 +1,4 @@
-import type { UserRole } from '../types/models';
+import type { DepartmentType, UserRole } from '../types/models';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,5 +23,27 @@ export function validateName(name: string): string | null {
 }
 
 export function validateRole(role: string): role is UserRole {
-  return role === 'USER' || role === 'RESPONDER';
+  return (
+    role === 'USER' ||
+    role === 'RESPONDER' ||
+    role === 'POLICE_RESPONDER' ||
+    role === 'FIRE_RESPONDER' ||
+    role === 'MEDICAL_RESPONDER' ||
+    role === 'ADMIN'
+  );
+}
+
+export function departmentForRole(role: UserRole): DepartmentType | null {
+  if (role === 'POLICE_RESPONDER') return 'POLICE';
+  if (role === 'FIRE_RESPONDER') return 'FIRE';
+  if (role === 'MEDICAL_RESPONDER') return 'MEDICAL';
+  return null;
+}
+
+export function isDepartmentResponderRole(role: UserRole): boolean {
+  return departmentForRole(role) !== null;
+}
+
+export function isAnyResponderRole(role: UserRole): boolean {
+  return role === 'RESPONDER' || isDepartmentResponderRole(role);
 }

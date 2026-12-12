@@ -8,6 +8,7 @@ import { SplashScreen } from '../screens/auth/SplashScreen';
 import { IncidentDetailsScreen } from '../screens/incidents/IncidentDetailsScreen';
 import { IncidentListScreen } from '../screens/incidents/IncidentListScreen';
 import { LiveLocationMapScreen } from '../screens/incidents/LiveLocationMapScreen';
+import { DepartmentDashboardScreen } from '../screens/department/DepartmentDashboardScreen';
 import { JudgeDemoScreen } from '../screens/responder/JudgeDemoScreen';
 import { ResponderDashboardScreen } from '../screens/responder/ResponderDashboardScreen';
 import { ActiveEmergencyScreen } from '../screens/user/ActiveEmergencyScreen';
@@ -18,6 +19,7 @@ import { TrustedContactsScreen } from '../screens/user/TrustedContactsScreen';
 import { UserDashboardScreen } from '../screens/user/UserDashboardScreen';
 import type {
   AuthStackParamList,
+  DepartmentStackParamList,
   ResponderStackParamList,
   UserStackParamList,
 } from './types';
@@ -25,6 +27,7 @@ import type {
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const UserStack = createNativeStackNavigator<UserStackParamList>();
 const ResponderStack = createNativeStackNavigator<ResponderStackParamList>();
+const DepartmentStack = createNativeStackNavigator<DepartmentStackParamList>();
 
 export function RootNavigator() {
   const palette = getThemeColors(useColorScheme());
@@ -60,6 +63,41 @@ export function RootNavigator() {
           options={{ title: 'Live Location & Coordination' }}
         />
       </AuthStack.Navigator>
+    );
+  }
+
+  if (
+    user.role === 'POLICE_RESPONDER' ||
+    user.role === 'FIRE_RESPONDER' ||
+    user.role === 'MEDICAL_RESPONDER' ||
+    user.role === 'ADMIN'
+  ) {
+    const title =
+      user.role === 'POLICE_RESPONDER'
+        ? 'Police Department Dispatch'
+        : user.role === 'FIRE_RESPONDER'
+          ? 'Fire Department Dispatch'
+          : user.role === 'MEDICAL_RESPONDER'
+            ? 'Medical / Ambulance Dispatch'
+            : 'Department Operations';
+    return (
+      <DepartmentStack.Navigator screenOptions={commonHeader}>
+        <DepartmentStack.Screen
+          name="DepartmentDashboard"
+          component={DepartmentDashboardScreen}
+          options={{ title }}
+        />
+        <DepartmentStack.Screen
+          name="JudgeDemo"
+          component={JudgeDemoScreen}
+          options={{ title: 'Live Location & Coordination' }}
+        />
+        <DepartmentStack.Screen
+          name="ProfileSettings"
+          component={ProfileSettingsScreen}
+          options={{ title: 'Profile & Settings' }}
+        />
+      </DepartmentStack.Navigator>
     );
   }
 

@@ -13,6 +13,23 @@ service cloud.firestore {
       return isSignedIn() && userDoc(request.auth.uid).role == 'RESPONDER';
     }
 
+    function userRole() {
+      return userDoc(request.auth.uid).role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'ADMIN';
+    }
+
+    function matchesDepartment(deptType) {
+      return isSignedIn() && (
+        isAdmin() ||
+        (userRole() == 'POLICE_RESPONDER' && deptType == 'POLICE') ||
+        (userRole() == 'FIRE_RESPONDER' && deptType == 'FIRE') ||
+        (userRole() == 'MEDICAL_RESPONDER' && deptType == 'MEDICAL')
+      );
+    }
+
     function isAuthorizedResponderForUser(targetUid) {
       return isResponder() &&
         exists(/databases/$(database)/documents/users/$(targetUid)) &&
@@ -56,6 +73,32 @@ service cloud.firestore {
     match /responderActions/{actionId} {
       allow read: if isSignedIn();
       allow create: if isResponder() && request.resource.data.responderId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /departments/{departmentId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /departmentNotifications/{notificationId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        matchesDepartment(resource.data.departmentType)
+      );
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        matchesDepartment(resource.data.departmentType)
+      );
+      allow delete: if false;
+    }
+
+    match /departmentResponses/{responseId} {
+      allow read: if isSignedIn() && matchesDepartment(resource.data.departmentType);
+      allow create: if isSignedIn() &&
+        matchesDepartment(request.resource.data.departmentType) &&
+        request.resource.data.responderId == request.auth.uid;
       allow update, delete: if false;
     }
   }
