@@ -9,6 +9,7 @@ import { ResponderHomeScreen } from '../screens/responder/ResponderHomeScreen';
 import { ActiveEmergencyScreen } from '../screens/user/ActiveEmergencyScreen';
 import { EmergencyHistoryScreen } from '../screens/user/EmergencyHistoryScreen';
 import { ProfileSettingsScreen } from '../screens/user/ProfileSettingsScreen';
+import { SOSCountdownScreen } from '../screens/user/SOSCountdownScreen';
 import { UserDashboardScreen } from '../screens/user/UserDashboardScreen';
 import type {
   AuthStackParamList,
@@ -75,6 +76,11 @@ export function RootNavigator() {
         name="UserDashboard"
         component={UserDashboardScreen}
         options={{ title: 'SOS Guard' }}
+      />
+      <UserStack.Screen
+        name="SOSCountdown"
+        component={SOSCountdownScreen}
+        options={{ title: 'Confirm Emergency', headerBackVisible: false }}
       />
       <UserStack.Screen
         name="ActiveEmergency"

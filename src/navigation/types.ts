@@ -5,6 +5,7 @@ export type AuthStackParamList = {
 
 export type UserStackParamList = {
   UserDashboard: undefined;
+  SOSCountdown: { alertId: string };
   ActiveEmergency: { alertId: string };
   EmergencyHistory: undefined;
   ProfileSettings: undefined;

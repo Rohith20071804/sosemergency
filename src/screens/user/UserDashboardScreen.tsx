@@ -16,11 +16,7 @@ import { getThemeColors, RADII, SPACING } from '../../constants/theme';
 import { useAuth } from '../../hooks/useAuth';
 import type { UserStackParamList } from '../../navigation/types';
 import { readDeviceBattery, type BatteryReading } from '../../services/location/batteryService';
-import {
-  activatePendingSOS,
-  getActiveSOSForUser,
-  triggerSOSAlert,
-} from '../../services/sos/sosService';
+import { getActiveSOSForUser, triggerSOSAlert } from '../../services/sos/sosService';
 import type { SOSAlert } from '../../types/models';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'UserDashboard'>;
@@ -63,7 +59,11 @@ export function UserDashboardScreen({ navigation }: Props) {
     setBusy(true);
     try {
       if (activeAlert) {
-        navigation.navigate('ActiveEmergency', { alertId: activeAlert.alertId });
+        if (activeAlert.status === 'PENDING') {
+          navigation.navigate('SOSCountdown', { alertId: activeAlert.alertId });
+        } else {
+          navigation.navigate('ActiveEmergency', { alertId: activeAlert.alertId });
+        }
         return;
       }
 
@@ -78,9 +78,8 @@ export function UserDashboardScreen({ navigation }: Props) {
         isSimulatedLocation: true,
         initialStatus: 'PENDING',
       });
-      const active = await activatePendingSOS(pending.alertId, user.uid);
-      setActiveAlert(active);
-      navigation.navigate('ActiveEmergency', { alertId: active.alertId });
+      setActiveAlert(pending);
+      navigation.navigate('SOSCountdown', { alertId: pending.alertId });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start SOS.');
     } finally {
