@@ -177,7 +177,7 @@ export function LoginScreen({ navigation }: Props) {
         ]}
       >
         <Text style={[styles.secondaryBtnText, { color: palette.textPrimary }]}>
-          Open Judge Simulation Mode (5+ Users Demo)
+          Live Location &amp; Coordination Map
         </Text>
       </Pressable>
     </ScreenContainer>

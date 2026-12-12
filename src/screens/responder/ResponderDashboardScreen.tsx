@@ -130,9 +130,9 @@ export function ResponderDashboardScreen({ navigation }: Props) {
           onPress={() => navigation.navigate('JudgeDemo')}
           style={[styles.secondaryBtn, { backgroundColor: palette.amberSoft, borderColor: palette.amber }]}
         >
-          <Ionicons name="flask-outline" size={18} color={palette.amber} />
+          <Ionicons name="locate-outline" size={18} color={palette.amber} />
           <Text style={[styles.secondaryBtnText, { color: palette.textPrimary }]}>
-            Judge Simulation Demo (5+ Users)
+            Live Location &amp; Multi-User Coordination
           </Text>
         </Pressable>
 

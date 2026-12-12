@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { Platform } from 'react-native';
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { isFirebaseConfigured } from '../../constants/config';
 import type { LocationUpdate, SOSAlert } from '../../types/models';
@@ -18,13 +19,141 @@ export interface SampleCoordinate {
   notice?: string;
 }
 
-export const PRESET_LOCATIONS: Record<string, { label: string; latitude: number; longitude: number }> = {
-  userA: { label: 'Cluster A (12.9716, 77.5946)', latitude: 12.9716, longitude: 77.5946 },
-  userB: { label: 'Cluster B (+160m)', latitude: 12.973, longitude: 77.595 },
-  userC: { label: 'Cluster C (+210m)', latitude: 12.9705, longitude: 77.593 },
-  userD: { label: 'Distant D (>3.2km)', latitude: 13.0, longitude: 77.6 },
-  hubballi: { label: 'JCET Hubballi Campus', latitude: 15.3941, longitude: 75.1189 },
+// Fallback anchor centered at JCET Hubballi when GPS is denied/unavailable
+export const FALLBACK_HUBBALLI_ANCHOR = {
+  latitude: 15.3941,
+  longitude: 75.1189,
 };
+
+export const PRESET_LOCATIONS: Record<string, { label: string; latitude: number; longitude: number }> = {
+  hubballi: { label: 'JCE Hubballi Campus', latitude: 15.3941, longitude: 75.1189 },
+  userA: { label: 'Cluster A (+0m)', latitude: 15.3941, longitude: 75.1189 },
+  userB: { label: 'Cluster B (+155m)', latitude: 15.3952, longitude: 75.1198 },
+  userC: { label: 'Cluster C (+215m)', latitude: 15.3929, longitude: 75.1174 },
+  userD: { label: 'Distant D (>3.2km)', latitude: 15.4201, longitude: 75.1342 },
+};
+
+export function offsetCoordinates(
+  lat: number,
+  lng: number,
+  northMeters: number,
+  eastMeters: number
+): { latitude: number; longitude: number } {
+  const mPerDegLat = 111194.9266;
+  const mPerDegLng = 111194.9266 * Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+  return {
+    latitude: Number((lat + northMeters / mPerDegLat).toFixed(6)),
+    longitude: Number((lng + eastMeters / mPerDegLng).toFixed(6)),
+  };
+}
+
+export async function getLiveCurrentPosition(): Promise<SampleCoordinate> {
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 5000,
+          maximumAge: 4000,
+        });
+      });
+      return {
+        latitude: Number(pos.coords.latitude.toFixed(6)),
+        longitude: Number(pos.coords.longitude.toFixed(6)),
+        accuracyMeters: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+        isSimulated: false,
+      };
+    } catch {
+      return {
+        ...FALLBACK_HUBBALLI_ANCHOR,
+        accuracyMeters: 30,
+        isSimulated: true,
+        notice: 'Browser GPS unavailable or denied; centered on JCE Hubballi fallback.',
+      };
+    }
+  }
+
+  try {
+    const perm = await Location.requestForegroundPermissionsAsync();
+    if (perm.status === 'granted') {
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      return {
+        latitude: Number(pos.coords.latitude.toFixed(6)),
+        longitude: Number(pos.coords.longitude.toFixed(6)),
+        accuracyMeters: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+        isSimulated: false,
+      };
+    }
+    return {
+      ...FALLBACK_HUBBALLI_ANCHOR,
+      accuracyMeters: 30,
+      isSimulated: true,
+      notice: 'Location permission denied; centered on JCE Hubballi fallback.',
+    };
+  } catch {
+    return {
+      ...FALLBACK_HUBBALLI_ANCHOR,
+      accuracyMeters: 30,
+      isSimulated: true,
+      notice: 'Device GPS unavailable; centered on JCE Hubballi fallback.',
+    };
+  }
+}
+
+export function watchLivePosition(
+  onUpdate: (coord: SampleCoordinate) => void
+): () => void {
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        onUpdate({
+          latitude: Number(pos.coords.latitude.toFixed(6)),
+          longitude: Number(pos.coords.longitude.toFixed(6)),
+          accuracyMeters: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+          isSimulated: false,
+        });
+      },
+      () => {
+        // Ignore silent watch errors; initial getLiveCurrentPosition sets fallback notice
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 8000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }
+
+  let cancelled = false;
+  let subscription: Location.LocationSubscription | null = null;
+  Location.requestForegroundPermissionsAsync()
+    .then((perm) => {
+      if (cancelled || perm.status !== 'granted') return null;
+      return Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.Balanced, timeInterval: 3000, distanceInterval: 5 },
+        (pos) => {
+          onUpdate({
+            latitude: Number(pos.coords.latitude.toFixed(6)),
+            longitude: Number(pos.coords.longitude.toFixed(6)),
+            accuracyMeters: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+            isSimulated: false,
+          });
+        }
+      );
+    })
+    .then((sub) => {
+      if (cancelled) {
+        sub?.remove();
+      } else {
+        subscription = sub;
+      }
+    })
+    .catch(() => null);
+
+  return () => {
+    cancelled = true;
+    subscription?.remove();
+  };
+}
 
 export async function sampleLocationUpdate(
   mode: LocationMode,
@@ -32,33 +161,7 @@ export async function sampleLocationUpdate(
   stepIndex: number
 ): Promise<SampleCoordinate> {
   if (mode === 'REAL_GPS') {
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status === 'granted') {
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        return {
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
-          accuracyMeters: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
-          isSimulated: false,
-        };
-      }
-      return {
-        ...base,
-        accuracyMeters: 25,
-        isSimulated: true,
-        notice: 'Location permission denied; falling back to simulated coordinates.',
-      };
-    } catch {
-      return {
-        ...base,
-        accuracyMeters: 25,
-        isSimulated: true,
-        notice: 'GPS unavailable in current environment; using simulated coordinates.',
-      };
-    }
+    return getLiveCurrentPosition();
   }
 
   const deltaPerStep = mode === 'SIM_VEHICLE' ? 0.00035 : mode === 'SIM_WALKING' ? 0.00008 : 0;

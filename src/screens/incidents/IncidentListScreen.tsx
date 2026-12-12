@@ -65,8 +65,8 @@ export function IncidentListScreen({ navigation }: Props) {
       {items.length === 0 ? (
         <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <Text style={[styles.empty, { color: palette.textSecondary }]}>
-            No incidents found for the current filter. Trigger simulated alerts in Judge Demo Mode to
-            inspect grouping.
+            No incidents found for the current filter. Trigger an SOS or open Live Location &amp;
+            Coordination to view grouped incidents.
           </Text>
         </View>
       ) : (

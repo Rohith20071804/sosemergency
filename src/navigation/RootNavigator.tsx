@@ -57,7 +57,7 @@ export function RootNavigator() {
         <AuthStack.Screen
           name="JudgeDemo"
           component={JudgeDemoScreen}
-          options={{ title: 'Judge Demonstration Console' }}
+          options={{ title: 'Live Location & Coordination' }}
         />
       </AuthStack.Navigator>
     );
@@ -89,7 +89,7 @@ export function RootNavigator() {
         <ResponderStack.Screen
           name="JudgeDemo"
           component={JudgeDemoScreen}
-          options={{ title: 'Judge Demonstration Console' }}
+          options={{ title: 'Live Location & Coordination' }}
         />
         <ResponderStack.Screen
           name="ProfileSettings"
@@ -140,7 +140,7 @@ export function RootNavigator() {
       <UserStack.Screen
         name="JudgeDemo"
         component={JudgeDemoScreen}
-        options={{ title: 'Judge Demonstration Console' }}
+        options={{ title: 'Live Location & Coordination' }}
       />
     </UserStack.Navigator>
   );

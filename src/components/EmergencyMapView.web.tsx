@@ -1,122 +1,206 @@
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View, useColorScheme } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { getThemeColors, RADII, SPACING } from '../constants/theme';
 import type { LocationUpdate, SOSAlert } from '../types/models';
-import type { MapIncidentCluster } from './EmergencyMapView';
+import type { LiveUserLocationPin, MapIncidentCluster } from './EmergencyMapView';
 
 interface Props {
   alerts: SOSAlert[];
   trajectories?: Record<string, LocationUpdate[]>;
   incidentClusters?: MapIncidentCluster[];
   responderCoordinate?: { latitude: number; longitude: number } | null;
+  userLocation?: LiveUserLocationPin | null;
   height?: number;
 }
 
-/**
- * Web-compatible dark coordinate radar fallback when running in Expo Web,
- * keeping native react-native-maps cleanly isolated to iOS/Android.
- */
+const PULSE_CSS = `
+.sos-web-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.32);
+}
+.sos-web-gps {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2px solid #e0f2fe;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.35);
+}
+.sos-dark-map .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
+}
+`;
+
 export function EmergencyMapView({
   alerts,
   trajectories = {},
   incidentClusters = [],
   responderCoordinate,
-  height = 240,
+  userLocation,
+  height = 260,
 }: Props) {
   const palette = getThemeColors(useColorScheme());
-  const visibleAlerts = alerts.filter(
-    (a) => a.latitude !== null && a.longitude !== null && !a.sharingStopped
-  );
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerGroupRef = useRef<L.LayerGroup | null>(null);
 
-  const allPoints = [
-    ...visibleAlerts.map((a) => ({ lat: a.latitude as number, lng: a.longitude as number })),
-    ...incidentClusters.map((c) => ({ lat: c.latitude, lng: c.longitude })),
-    ...(responderCoordinate ? [{ lat: responderCoordinate.latitude, lng: responderCoordinate.longitude }] : []),
-  ];
+  useEffect(() => {
+    if (typeof document !== 'undefined' && !document.getElementById('sos-leaflet-pulse-css')) {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'sos-leaflet-pulse-css';
+      styleEl.textContent = PULSE_CSS;
+      document.head.appendChild(styleEl);
+    }
 
-  const minLat = allPoints.length > 0 ? Math.min(...allPoints.map((p) => p.lat)) - 0.002 : 12.968;
-  const maxLat = allPoints.length > 0 ? Math.max(...allPoints.map((p) => p.lat)) + 0.002 : 12.976;
-  const minLng = allPoints.length > 0 ? Math.min(...allPoints.map((p) => p.lng)) - 0.002 : 77.59;
-  const maxLng = allPoints.length > 0 ? Math.max(...allPoints.map((p) => p.lng)) + 0.002 : 77.6;
+    if (!containerRef.current || mapRef.current) return;
+    const map = L.map(containerRef.current, { zoomControl: true }).setView([15.3941, 75.1189], 15);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
 
-  const projectX = (lng: number) =>
-    `${Math.max(8, Math.min(92, ((lng - minLng) / Math.max(0.0001, maxLng - minLng)) * 100))}%` as const;
-  const projectY = (lat: number) =>
-    `${Math.max(10, Math.min(88, (1 - (lat - minLat) / Math.max(0.0001, maxLat - minLat)) * 100))}%` as const;
+    const group = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    layerGroupRef.current = group;
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      layerGroupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = layerGroupRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+    const bounds: [number, number][] = [];
+
+    if (userLocation) {
+      const gpsPos: [number, number] = [userLocation.latitude, userLocation.longitude];
+      bounds.push(gpsPos);
+      if (userLocation.accuracyMeters) {
+        L.circle(gpsPos, {
+          radius: Math.min(120, Math.max(15, userLocation.accuracyMeters)),
+          color: '#38bdf8',
+          fillColor: '#38bdf8',
+          fillOpacity: 0.14,
+          weight: 1.5,
+        }).addTo(group);
+      }
+      L.marker(gpsPos, {
+        icon: L.divIcon({
+          className: '',
+          html: '<div class="sos-web-gps"></div>',
+          iconSize: [14, 14],
+          iconAnchor: [7, 7],
+        }),
+      })
+        .bindPopup(
+          `<strong>${userLocation.isSimulated ? 'Fallback Location' : 'Your Live GPS'}</strong><br/>${userLocation.latitude.toFixed(5)}, ${userLocation.longitude.toFixed(5)}`
+        )
+        .addTo(group);
+    }
+
+    if (responderCoordinate) {
+      const rPos: [number, number] = [responderCoordinate.latitude, responderCoordinate.longitude];
+      bounds.push(rPos);
+      L.circleMarker(rPos, {
+        radius: 8,
+        color: '#e0f2fe',
+        fillColor: '#0284c7',
+        fillOpacity: 0.95,
+        weight: 2,
+      })
+        .bindPopup('Responder Position')
+        .addTo(group);
+    }
+
+    for (const inc of incidentClusters) {
+      const pt: [number, number] = [inc.latitude, inc.longitude];
+      bounds.push(pt);
+      L.circle(pt, {
+        radius: 500,
+        color: '#f59e0b',
+        dashArray: '6, 6',
+        fillColor: '#f59e0b',
+        fillOpacity: 0.08,
+        weight: 2,
+      }).addTo(group);
+      L.circleMarker(pt, {
+        radius: 6,
+        color: '#fef3c7',
+        fillColor: '#f59e0b',
+        fillOpacity: 1,
+        weight: 2,
+      })
+        .bindPopup(`<strong>Incident ${inc.incidentId}</strong><br/>Users: ${inc.totalUsers}`)
+        .addTo(group);
+    }
+
+    for (const a of alerts) {
+      if (a.latitude === null || a.longitude === null || a.sharingStopped) continue;
+      const trail = trajectories[a.alertId] ?? [];
+      if (trail.length > 1) {
+        L.polyline(
+          trail.map((p) => [p.latitude, p.longitude] as [number, number]),
+          { color: '#ef4444', weight: 3.5, opacity: 0.85 }
+        ).addTo(group);
+      }
+
+      const pos: [number, number] = [a.latitude, a.longitude];
+      bounds.push(pos);
+      if (a.status === 'RESOLVED') {
+        L.circleMarker(pos, {
+          radius: 7,
+          color: '#d1fae5',
+          fillColor: '#10b981',
+          fillOpacity: 0.95,
+          weight: 2,
+        })
+          .bindPopup(`<strong>${a.userId}</strong><br/>Status: RESOLVED`)
+          .addTo(group);
+      } else {
+        L.marker(pos, {
+          icon: L.divIcon({
+            className: '',
+            html: '<div class="sos-web-dot"></div>',
+            iconSize: [16, 16],
+            iconAnchor: [8, 8],
+          }),
+        })
+          .bindPopup(
+            `<strong>${a.userId}</strong><br/>Status: ${a.status}<br/>Bat: ${a.batteryPercentage ?? '--'}%`
+          )
+          .addTo(group);
+      }
+    }
+
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 16);
+    } else if (bounds.length > 1) {
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
+    }
+  }, [alerts, trajectories, incidentClusters, responderCoordinate, userLocation]);
 
   return (
     <View style={[styles.container, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-      <View style={[styles.canvas, { height, backgroundColor: '#091122' }]}>
-        <View style={styles.gridOverlay}>
-          <Text style={styles.gridLabel}>LIVE COORDINATE GRID (WEB PREVIEW)</Text>
-        </View>
-
-        {incidentClusters.map((inc) => (
-          <View
-            key={`cluster_${inc.incidentId}`}
-            style={[
-              styles.markerWrapper,
-              { left: projectX(inc.longitude), top: projectY(inc.latitude) },
-            ]}
-          >
-            <View style={[styles.clusterRing, { borderColor: palette.amber }]} />
-            <Text style={[styles.markerTag, { color: palette.amber }]}>
-              {inc.incidentId.slice(0, 8)} ({inc.totalUsers})
-            </Text>
-          </View>
-        ))}
-
-        {responderCoordinate && (
-          <View
-            style={[
-              styles.markerWrapper,
-              { left: projectX(responderCoordinate.longitude), top: projectY(responderCoordinate.latitude) },
-            ]}
-          >
-            <View style={[styles.dot, { backgroundColor: palette.responderBlue }]} />
-            <Text style={[styles.markerTag, { color: palette.responderBlue }]}>Responder</Text>
-          </View>
-        )}
-
-        {visibleAlerts.map((a) => {
-          const trailCount = (trajectories[a.alertId] ?? []).length;
-          return (
-            <View
-              key={a.alertId}
-              style={[
-                styles.markerWrapper,
-                { left: projectX(a.longitude as number), top: projectY(a.latitude as number) },
-              ]}
-            >
-              <View
-                style={[
-                  styles.dot,
-                  {
-                    backgroundColor:
-                      a.status === 'RESOLVED' ? palette.emerald : palette.emergencyRed,
-                  },
-                ]}
-              />
-              <Text style={styles.markerTag}>
-                {a.userId.slice(0, 10)} {trailCount > 0 ? `(${trailCount} pts)` : ''}
-              </Text>
-            </View>
-          );
-        })}
-
-        {visibleAlerts.length === 0 && (
-          <View style={styles.emptyCenter}>
-            <Ionicons name="locate-outline" size={24} color={palette.textSecondary} />
-            <Text style={[styles.emptyText, { color: palette.textSecondary }]}>
-              Waiting for active SOS location markers...
-            </Text>
-          </View>
-        )}
-      </View>
-
+      <div
+        ref={containerRef}
+        className={palette.mode === 'dark' ? 'sos-dark-map' : ''}
+        style={{ width: '100%', height }}
+      />
       <View style={[styles.legend, { borderTopColor: palette.border }]}>
         <Text style={[styles.legendText, { color: palette.textSecondary }]}>
-          Red: Individual SOS &bull; Amber Ring: Incident Cluster &bull; Blue: Responder
+          Live OpenStreetMap &bull; Blue: Live GPS &bull; Red: SOS &bull; Amber dashed: 500m Cluster
         </Text>
       </View>
     </View>
@@ -128,59 +212,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: RADII.lg,
     overflow: 'hidden',
-  },
-  canvas: {
-    width: '100%',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  gridOverlay: {
-    position: 'absolute',
-    top: 8,
-    left: 10,
-  },
-  gridLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#475569',
-    letterSpacing: 0.8,
-  },
-  markerWrapper: {
-    position: 'absolute',
-    transform: [{ translateX: -8 }, { translateY: -8 }],
-    alignItems: 'center',
-  },
-  dot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  clusterRing: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-  },
-  markerTag: {
-    marginTop: 2,
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#F8FAFC',
-    backgroundColor: 'rgba(7,11,20,0.75)',
-    paddingHorizontal: 4,
-    borderRadius: 4,
-  },
-  emptyCenter: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  emptyText: {
-    fontSize: 12,
   },
   legend: {
     borderTopWidth: 1,

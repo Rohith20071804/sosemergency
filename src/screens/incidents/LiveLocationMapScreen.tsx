@@ -8,11 +8,15 @@ import { getThemeColors, RADII, SPACING } from '../../constants/theme';
 import { useAuth } from '../../hooks/useAuth';
 import { readDeviceBattery } from '../../services/location/batteryService';
 import {
+  FALLBACK_HUBBALLI_ANCHOR,
+  getLiveCurrentPosition,
   listLocationTrajectory,
   PRESET_LOCATIONS,
   recordLocationUpdate,
   sampleLocationUpdate,
+  watchLivePosition,
   type LocationMode,
+  type SampleCoordinate,
 } from '../../services/location/locationService';
 import { getActiveSOSForUser } from '../../services/sos/sosService';
 import type { LocationUpdate, SOSAlert } from '../../types/models';
@@ -22,13 +26,24 @@ export function LiveLocationMapScreen() {
   const { user } = useAuth();
   const [alert, setAlert] = useState<SOSAlert | null>(null);
   const [trajectory, setTrajectory] = useState<LocationUpdate[]>([]);
-  const [mode, setMode] = useState<LocationMode>('SIM_WALKING');
+  const [livePos, setLivePos] = useState<SampleCoordinate>({
+    ...FALLBACK_HUBBALLI_ANCHOR,
+    accuracyMeters: null,
+    isSimulated: true,
+  });
+  const [mode, setMode] = useState<LocationMode>('REAL_GPS');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!user) return;
     let active = true;
+    getLiveCurrentPosition().then((pos) => {
+      if (active) setLivePos(pos);
+    });
+    const unsubWatch = watchLivePosition((pos) => {
+      if (active) setLivePos(pos);
+    });
     getActiveSOSForUser(user.uid).then(async (found) => {
       if (!active) return;
       setAlert(found);
@@ -39,6 +54,7 @@ export function LiveLocationMapScreen() {
     });
     return () => {
       active = false;
+      unsubWatch();
     };
   }, [user]);
 
@@ -88,6 +104,7 @@ export function LiveLocationMapScreen() {
       <EmergencyMapView
         alerts={alert ? [alert] : []}
         trajectories={alert ? { [alert.alertId]: trajectory } : {}}
+        userLocation={livePos}
         height={260}
       />
 

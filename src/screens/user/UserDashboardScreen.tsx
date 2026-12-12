@@ -16,13 +16,16 @@ import { getThemeColors, RADII, SPACING } from '../../constants/theme';
 import { useAuth } from '../../hooks/useAuth';
 import type { UserStackParamList } from '../../navigation/types';
 import { readDeviceBattery, type BatteryReading } from '../../services/location/batteryService';
+import {
+  FALLBACK_HUBBALLI_ANCHOR,
+  getLiveCurrentPosition,
+  watchLivePosition,
+  type SampleCoordinate,
+} from '../../services/location/locationService';
 import { getActiveSOSForUser, triggerSOSAlert } from '../../services/sos/sosService';
 import type { SOSAlert } from '../../types/models';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'UserDashboard'>;
-
-// Default Hubballi demo anchor when GPS module is wired in Phase 6
-const DEFAULT_ANCHOR = { latitude: 15.3941, longitude: 75.1189 };
 
 export function UserDashboardScreen({ navigation }: Props) {
   const palette = getThemeColors(useColorScheme());
@@ -30,6 +33,11 @@ export function UserDashboardScreen({ navigation }: Props) {
   const [battery, setBattery] = useState<BatteryReading>({
     batteryPercentage: 84,
     batterySimulated: true,
+  });
+  const [liveLocation, setLiveLocation] = useState<SampleCoordinate>({
+    ...FALLBACK_HUBBALLI_ANCHOR,
+    accuracyMeters: null,
+    isSimulated: true,
   });
   const [activeAlert, setActiveAlert] = useState<SOSAlert | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,17 +47,26 @@ export function UserDashboardScreen({ navigation }: Props) {
     let active = true;
     const syncState = () => {
       if (!user) return;
-      Promise.all([readDeviceBattery(), getActiveSOSForUser(user.uid)]).then(([bat, openAlert]) => {
+      Promise.all([
+        readDeviceBattery(),
+        getActiveSOSForUser(user.uid),
+        getLiveCurrentPosition(),
+      ]).then(([bat, openAlert, pos]) => {
         if (!active) return;
         setBattery(bat);
         setActiveAlert(openAlert);
+        setLiveLocation(pos);
       });
     };
     syncState();
-    const unsubscribe = navigation.addListener('focus', syncState);
+    const unsubFocus = navigation.addListener('focus', syncState);
+    const unsubWatch = watchLivePosition((pos) => {
+      if (active) setLiveLocation(pos);
+    });
     return () => {
       active = false;
-      unsubscribe();
+      unsubFocus();
+      unsubWatch();
     };
   }, [navigation, user]);
 
@@ -67,15 +84,17 @@ export function UserDashboardScreen({ navigation }: Props) {
         return;
       }
 
+      const freshPos = await getLiveCurrentPosition();
+      setLiveLocation(freshPos);
       const idempotencyKey = `tap_${user.uid}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const pending = await triggerSOSAlert({
         user,
         idempotencyKey,
-        latitude: DEFAULT_ANCHOR.latitude,
-        longitude: DEFAULT_ANCHOR.longitude,
+        latitude: freshPos.latitude,
+        longitude: freshPos.longitude,
         batteryPercentage: battery.batteryPercentage,
         batterySimulated: battery.batterySimulated,
-        isSimulatedLocation: true,
+        isSimulatedLocation: freshPos.isSimulated,
         initialStatus: 'PENDING',
       });
       setActiveAlert(pending);
@@ -103,6 +122,15 @@ export function UserDashboardScreen({ navigation }: Props) {
           <Text style={[styles.telemetryText, { color: palette.textPrimary }]}>
             Battery: {battery.batteryPercentage}%
             {battery.batterySimulated ? ' (simulated)' : ''}
+          </Text>
+        </View>
+        <View style={styles.telemetryRow}>
+          <Ionicons name="locate" size={16} color={palette.responderBlue} />
+          <Text style={[styles.telemetryText, { color: palette.textSecondary }]}>
+            Location: {liveLocation.latitude.toFixed(5)}, {liveLocation.longitude.toFixed(5)}
+            {liveLocation.isSimulated
+              ? ' (fallback)'
+              : ` • Live GPS (±${liveLocation.accuracyMeters ?? '?'}m)`}
           </Text>
         </View>
       </View>
@@ -223,9 +251,9 @@ export function UserDashboardScreen({ navigation }: Props) {
           { backgroundColor: palette.amberSoft, borderColor: palette.amber },
         ]}
       >
-        <Ionicons name="flask-outline" size={20} color={palette.amber} />
+        <Ionicons name="locate" size={20} color={palette.amber} />
         <Text style={[styles.navBtnText, { color: palette.textPrimary }]}>
-          Open Judge Simulation Console
+          Live Location &amp; Multi-User Coordination
         </Text>
       </Pressable>
     </ScreenContainer>

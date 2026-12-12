@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View, useColorScheme } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Circle, Marker, Polyline } from 'react-native-maps';
 import { getThemeColors, RADII, SPACING } from '../constants/theme';
 import type { LocationUpdate, SOSAlert } from '../types/models';
 
@@ -10,11 +10,19 @@ export interface MapIncidentCluster {
   totalUsers: number;
 }
 
+export interface LiveUserLocationPin {
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  isSimulated?: boolean;
+}
+
 interface Props {
   alerts: SOSAlert[];
   trajectories?: Record<string, LocationUpdate[]>;
   incidentClusters?: MapIncidentCluster[];
   responderCoordinate?: { latitude: number; longitude: number } | null;
+  userLocation?: LiveUserLocationPin | null;
   height?: number;
 }
 
@@ -23,25 +31,46 @@ export function EmergencyMapView({
   trajectories = {},
   incidentClusters = [],
   responderCoordinate,
+  userLocation,
   height = 240,
 }: Props) {
   const palette = getThemeColors(useColorScheme());
   const firstAlert = alerts.find((a) => a.latitude !== null && a.longitude !== null);
   const center = firstAlert
     ? { latitude: firstAlert.latitude as number, longitude: firstAlert.longitude as number }
-    : responderCoordinate ?? { latitude: 12.9716, longitude: 77.5946 };
+    : userLocation
+      ? { latitude: userLocation.latitude, longitude: userLocation.longitude }
+      : responderCoordinate ?? { latitude: 15.3941, longitude: 75.1189 };
 
   return (
     <View style={[styles.container, { borderColor: palette.border, backgroundColor: palette.surface }]}>
       <MapView
         style={{ width: '100%', height }}
-        initialRegion={{
+        region={{
           latitude: center.latitude,
           longitude: center.longitude,
-          latitudeDelta: 0.015,
-          longitudeDelta: 0.015,
+          latitudeDelta: 0.012,
+          longitudeDelta: 0.012,
         }}
       >
+        {userLocation && (
+          <>
+            <Marker
+              coordinate={{ latitude: userLocation.latitude, longitude: userLocation.longitude }}
+              title={userLocation.isSimulated ? 'Anchor Location (Fallback)' : 'Your Live GPS'}
+              pinColor="#2563EB"
+            />
+            {userLocation.accuracyMeters && (
+              <Circle
+                center={{ latitude: userLocation.latitude, longitude: userLocation.longitude }}
+                radius={Math.min(120, Math.max(15, userLocation.accuracyMeters))}
+                strokeColor="rgba(56, 189, 248, 0.7)"
+                fillColor="rgba(56, 189, 248, 0.16)"
+              />
+            )}
+          </>
+        )}
+
         {responderCoordinate && (
           <Marker
             coordinate={responderCoordinate}
@@ -49,6 +78,16 @@ export function EmergencyMapView({
             pinColor="#38BDF8"
           />
         )}
+
+        {incidentClusters.map((inc) => (
+          <Circle
+            key={`cluster_ring_${inc.incidentId}`}
+            center={{ latitude: inc.latitude, longitude: inc.longitude }}
+            radius={500}
+            strokeColor="rgba(245, 158, 11, 0.75)"
+            fillColor="rgba(245, 158, 11, 0.1)"
+          />
+        ))}
 
         {incidentClusters.map((inc) => (
           <Marker
@@ -87,7 +126,7 @@ export function EmergencyMapView({
       </MapView>
       <View style={[styles.legend, { borderTopColor: palette.border }]}>
         <Text style={[styles.legendText, { color: palette.textSecondary }]}>
-          Red: Individual SOS &bull; Amber: Incident Center &bull; Blue: Responder
+          Red: Individual SOS &bull; Amber 500m: Incident Cluster &bull; Blue: Live GPS / Responder
         </Text>
       </View>
     </View>
