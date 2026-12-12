@@ -12,6 +12,11 @@ import {
 import { isFirebaseConfigured } from '../../constants/config';
 import type { SOSAlert, SOSStatus, UserProfile } from '../../types/models';
 import { getFirebaseServices } from '../firebase/config';
+import {
+  assignAlertToIncident,
+  refreshIncidentStatusAfterAlertChange,
+} from '../incident/incidentService';
+import { recordUniqueNotification } from '../notification/notificationService';
 
 const SIM_ALERTS_KEY = '@sosemergency/sim_alerts_v1';
 
@@ -141,12 +146,18 @@ export async function triggerSOSAlert(input: TriggerSOSInput): Promise<SOSAlert>
   }
 }
 
-export async function activatePendingSOS(alertId: string, ownerUid: string): Promise<SOSAlert> {
+export async function activatePendingSOS(
+  alertId: string,
+  ownerUid: string,
+  ownerProfile?: UserProfile
+): Promise<SOSAlert> {
   const now = Date.now();
+  let activated: SOSAlert;
+
   if (isFirebaseConfigured()) {
     const { db } = getFirebaseServices();
     const ref = doc(db, 'sosAlerts', alertId);
-    return runTransaction(db, async (tx) => {
+    activated = await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists()) throw new Error('SOS alert not found.');
       const alert = snap.data() as SOSAlert;
@@ -159,21 +170,39 @@ export async function activatePendingSOS(alertId: string, ownerUid: string): Pro
       tx.set(ref, updated);
       return updated;
     });
+  } else {
+    const alerts = await loadSimAlerts();
+    const idx = alerts.findIndex((a) => a.alertId === alertId);
+    if (idx === -1) throw new Error('SOS alert not found.');
+    const alert = alerts[idx];
+    if (alert.userId !== ownerUid) throw new Error('Not authorized to activate this alert.');
+    if (alert.status === 'CANCELLED') {
+      throw new Error('Alert was cancelled before activation.');
+    }
+    if (alert.status !== 'PENDING') return alert;
+    activated = { ...alert, status: 'ACTIVE', timestamp: now };
+    alerts[idx] = activated;
+    await saveSimAlerts(alerts);
   }
 
-  const alerts = await loadSimAlerts();
-  const idx = alerts.findIndex((a) => a.alertId === alertId);
-  if (idx === -1) throw new Error('SOS alert not found.');
-  const alert = alerts[idx];
-  if (alert.userId !== ownerUid) throw new Error('Not authorized to activate this alert.');
-  if (alert.status === 'CANCELLED') {
-    throw new Error('Alert was cancelled before activation.');
+  if (activated.latitude !== null && activated.longitude !== null) {
+    const incident = await assignAlertToIncident(activated);
+    activated = { ...activated, incidentId: incident.incidentId };
+
+    const primaryContacts =
+      ownerProfile?.trustedContacts.filter((c) => c.priority === 'PRIMARY') ?? [];
+    for (const c of primaryContacts) {
+      await recordUniqueNotification({
+        recipientUid: c.contactId,
+        dedupeKey: `inc_${incident.incidentId}_${c.contactId}`,
+        kind: incident.totalUsers > 1 ? 'INCIDENT_UPDATE' : 'SOS_ALERT',
+        updateInPlace: true,
+        message: `Incident ${incident.incidentId}: ${incident.totalUsers} user alert(s) active (SIMULATION).`,
+      });
+    }
   }
-  if (alert.status !== 'PENDING') return alert;
-  const updated: SOSAlert = { ...alert, status: 'ACTIVE', timestamp: now };
-  alerts[idx] = updated;
-  await saveSimAlerts(alerts);
-  return updated;
+
+  return activated;
 }
 
 export async function cancelPendingSOS(alertId: string, ownerUid: string): Promise<SOSAlert> {
@@ -236,6 +265,7 @@ export async function resolveSOSAlert(alertId: string, ownerUid: string): Promis
       sharingStopped: true,
     };
     await setDoc(ref, updated);
+    await refreshIncidentStatusAfterAlertChange(updated.incidentId);
     return updated;
   }
 
@@ -253,6 +283,7 @@ export async function resolveSOSAlert(alertId: string, ownerUid: string): Promis
   };
   alerts[idx] = updated;
   await saveSimAlerts(alerts);
+  await refreshIncidentStatusAfterAlertChange(updated.incidentId);
   return updated;
 }
 

@@ -178,6 +178,26 @@ export function UserDashboardScreen({ navigation }: Props) {
       <View style={styles.actionsGrid}>
         <Pressable
           accessibilityRole="button"
+          onPress={() => navigation.navigate('TrustedContacts')}
+          style={[styles.navBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          <Ionicons name="people-outline" size={20} color={palette.responderBlue} />
+          <Text style={[styles.navBtnText, { color: palette.textPrimary }]}>Contacts</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('LiveLocationMap')}
+          style={[styles.navBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          <Ionicons name="map-outline" size={20} color={palette.emerald} />
+          <Text style={[styles.navBtnText, { color: palette.textPrimary }]}>Live Map</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.actionsGrid}>
+        <Pressable
+          accessibilityRole="button"
           onPress={() => navigation.navigate('EmergencyHistory')}
           style={[styles.navBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
@@ -194,6 +214,20 @@ export function UserDashboardScreen({ navigation }: Props) {
           <Text style={[styles.navBtnText, { color: palette.textPrimary }]}>Settings</Text>
         </Pressable>
       </View>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => navigation.navigate('JudgeDemo')}
+        style={[
+          styles.navBtn,
+          { backgroundColor: palette.amberSoft, borderColor: palette.amber },
+        ]}
+      >
+        <Ionicons name="flask-outline" size={20} color={palette.amber} />
+        <Text style={[styles.navBtnText, { color: palette.textPrimary }]}>
+          Open Judge Simulation Console
+        </Text>
+      </Pressable>
     </ScreenContainer>
   );
 }

@@ -102,6 +102,22 @@ export function ActiveEmergencyScreen({ navigation, route }: Props) {
       {alert && !alert.sharingStopped && (
         <Pressable
           accessibilityRole="button"
+          onPress={() => navigation.navigate('LiveLocationMap')}
+          style={[
+            styles.actionBtn,
+            { backgroundColor: palette.responderBlueSoft, borderColor: palette.responderBlue },
+          ]}
+        >
+          <Ionicons name="map-outline" size={20} color={palette.responderBlue} />
+          <Text style={[styles.actionBtnText, { color: palette.textPrimary }]}>
+            Open Live GPS Map &amp; Trajectory
+          </Text>
+        </Pressable>
+      )}
+
+      {alert && !alert.sharingStopped && (
+        <Pressable
+          accessibilityRole="button"
           disabled={busy}
           onPress={handleStopSharing}
           style={[

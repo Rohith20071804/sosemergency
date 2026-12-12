@@ -5,11 +5,16 @@ import { useAuth } from '../hooks/useAuth';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
-import { ResponderHomeScreen } from '../screens/responder/ResponderHomeScreen';
+import { IncidentDetailsScreen } from '../screens/incidents/IncidentDetailsScreen';
+import { IncidentListScreen } from '../screens/incidents/IncidentListScreen';
+import { LiveLocationMapScreen } from '../screens/incidents/LiveLocationMapScreen';
+import { JudgeDemoScreen } from '../screens/responder/JudgeDemoScreen';
+import { ResponderDashboardScreen } from '../screens/responder/ResponderDashboardScreen';
 import { ActiveEmergencyScreen } from '../screens/user/ActiveEmergencyScreen';
 import { EmergencyHistoryScreen } from '../screens/user/EmergencyHistoryScreen';
 import { ProfileSettingsScreen } from '../screens/user/ProfileSettingsScreen';
 import { SOSCountdownScreen } from '../screens/user/SOSCountdownScreen';
+import { TrustedContactsScreen } from '../screens/user/TrustedContactsScreen';
 import { UserDashboardScreen } from '../screens/user/UserDashboardScreen';
 import type {
   AuthStackParamList,
@@ -49,6 +54,11 @@ export function RootNavigator() {
           component={RegisterScreen}
           options={{ title: 'Create Account' }}
         />
+        <AuthStack.Screen
+          name="JudgeDemo"
+          component={JudgeDemoScreen}
+          options={{ title: 'Judge Demonstration Console' }}
+        />
       </AuthStack.Navigator>
     );
   }
@@ -57,9 +67,29 @@ export function RootNavigator() {
     return (
       <ResponderStack.Navigator screenOptions={commonHeader}>
         <ResponderStack.Screen
-          name="ResponderHome"
-          component={ResponderHomeScreen}
-          options={{ title: 'Responder Console' }}
+          name="ResponderDashboard"
+          component={ResponderDashboardScreen}
+          options={{ title: 'Responder Command Center' }}
+        />
+        <ResponderStack.Screen
+          name="IncidentList"
+          component={IncidentListScreen}
+          options={{ title: 'Active & Past Incidents' }}
+        />
+        <ResponderStack.Screen
+          name="IncidentDetails"
+          component={IncidentDetailsScreen}
+          options={{ title: 'Incident Details' }}
+        />
+        <ResponderStack.Screen
+          name="LiveLocationMap"
+          component={LiveLocationMapScreen}
+          options={{ title: 'Live Location Map' }}
+        />
+        <ResponderStack.Screen
+          name="JudgeDemo"
+          component={JudgeDemoScreen}
+          options={{ title: 'Judge Demonstration Console' }}
         />
         <ResponderStack.Screen
           name="ProfileSettings"
@@ -88,6 +118,16 @@ export function RootNavigator() {
         options={{ title: 'Active Emergency' }}
       />
       <UserStack.Screen
+        name="TrustedContacts"
+        component={TrustedContactsScreen}
+        options={{ title: 'Trusted Contacts' }}
+      />
+      <UserStack.Screen
+        name="LiveLocationMap"
+        component={LiveLocationMapScreen}
+        options={{ title: 'Live GPS & Map' }}
+      />
+      <UserStack.Screen
         name="EmergencyHistory"
         component={EmergencyHistoryScreen}
         options={{ title: 'Emergency History' }}
@@ -96,6 +136,11 @@ export function RootNavigator() {
         name="ProfileSettings"
         component={ProfileSettingsScreen}
         options={{ title: 'Profile & Settings' }}
+      />
+      <UserStack.Screen
+        name="JudgeDemo"
+        component={JudgeDemoScreen}
+        options={{ title: 'Judge Demonstration Console' }}
       />
     </UserStack.Navigator>
   );

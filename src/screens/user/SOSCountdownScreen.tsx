@@ -69,7 +69,7 @@ export function SOSCountdownScreen({ navigation, route }: Props) {
       if (remaining <= 0 && user && !settledRef.current) {
         settledRef.current = true;
         clearInterval(timer);
-        activatePendingSOS(route.params.alertId, user.uid)
+        activatePendingSOS(route.params.alertId, user.uid, user)
           .then((activated) => {
             if (active) {
               navigation.replace('ActiveEmergency', { alertId: activated.alertId });

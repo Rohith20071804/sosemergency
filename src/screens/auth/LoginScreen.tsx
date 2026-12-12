@@ -167,6 +167,19 @@ export function LoginScreen({ navigation }: Props) {
           </View>
         </View>
       )}
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => navigation.navigate('JudgeDemo')}
+        style={[
+          styles.secondaryBtn,
+          { backgroundColor: palette.amberSoft, borderColor: palette.amber },
+        ]}
+      >
+        <Text style={[styles.secondaryBtnText, { color: palette.textPrimary }]}>
+          Open Judge Simulation Mode (5+ Users Demo)
+        </Text>
+      </Pressable>
     </ScreenContainer>
   );
 }
