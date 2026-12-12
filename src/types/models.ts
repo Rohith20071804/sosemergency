@@ -33,11 +33,13 @@ export interface SOSAlert {
   alertId: string;
   userId: string;
   incidentId: string | null;
+  idempotencyKey: string;
   latitude: number | null;
   longitude: number | null;
   batteryPercentage: number | null;
   batterySimulated: boolean;
   isSimulatedLocation: boolean;
+  sharingStopped: boolean;
   timestamp: number;
   status: SOSStatus;
   acknowledgedBy: string | null;
@@ -45,6 +47,7 @@ export interface SOSAlert {
   escalatedAt: number | null;
   createdAt: number;
   resolvedAt: number | null;
+  cancelledAt: number | null;
 }
 
 export interface Incident {

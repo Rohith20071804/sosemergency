@@ -6,8 +6,10 @@ import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
 import { ResponderHomeScreen } from '../screens/responder/ResponderHomeScreen';
+import { ActiveEmergencyScreen } from '../screens/user/ActiveEmergencyScreen';
+import { EmergencyHistoryScreen } from '../screens/user/EmergencyHistoryScreen';
 import { ProfileSettingsScreen } from '../screens/user/ProfileSettingsScreen';
-import { UserHomeScreen } from '../screens/user/UserHomeScreen';
+import { UserDashboardScreen } from '../screens/user/UserDashboardScreen';
 import type {
   AuthStackParamList,
   ResponderStackParamList,
@@ -70,9 +72,19 @@ export function RootNavigator() {
   return (
     <UserStack.Navigator screenOptions={commonHeader}>
       <UserStack.Screen
-        name="UserHome"
-        component={UserHomeScreen}
+        name="UserDashboard"
+        component={UserDashboardScreen}
         options={{ title: 'SOS Guard' }}
+      />
+      <UserStack.Screen
+        name="ActiveEmergency"
+        component={ActiveEmergencyScreen}
+        options={{ title: 'Active Emergency' }}
+      />
+      <UserStack.Screen
+        name="EmergencyHistory"
+        component={EmergencyHistoryScreen}
+        options={{ title: 'Emergency History' }}
       />
       <UserStack.Screen
         name="ProfileSettings"

@@ -4,7 +4,9 @@ export type AuthStackParamList = {
 };
 
 export type UserStackParamList = {
-  UserHome: undefined;
+  UserDashboard: undefined;
+  ActiveEmergency: { alertId: string };
+  EmergencyHistory: undefined;
   ProfileSettings: undefined;
 };
 
