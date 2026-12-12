@@ -10,7 +10,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { isFirebaseConfigured } from '../../constants/config';
-import type { SOSAlert, SOSStatus, UserProfile } from '../../types/models';
+import type { EmergencyCategory, SOSAlert, SOSStatus, UserProfile } from '../../types/models';
 import { getFirebaseServices } from '../firebase/config';
 import {
   assignAlertToIncident,
@@ -31,6 +31,8 @@ export interface TriggerSOSInput {
   batterySimulated: boolean;
   isSimulatedLocation: boolean;
   initialStatus?: 'PENDING' | 'ACTIVE';
+  note?: string;
+  category?: EmergencyCategory;
 }
 
 async function loadSimAlerts(): Promise<SOSAlert[]> {
@@ -94,6 +96,8 @@ export async function triggerSOSAlert(input: TriggerSOSInput): Promise<SOSAlert>
         batterySimulated: input.batterySimulated,
         isSimulatedLocation: input.isSimulatedLocation,
         sharingStopped: false,
+        note: input.note,
+        category: input.category ?? 'General',
         timestamp: now,
         status: input.initialStatus ?? 'PENDING',
         acknowledgedBy: null,
@@ -130,6 +134,8 @@ export async function triggerSOSAlert(input: TriggerSOSInput): Promise<SOSAlert>
       batterySimulated: input.batterySimulated,
       isSimulatedLocation: input.isSimulatedLocation,
       sharingStopped: false,
+      note: input.note,
+      category: input.category ?? 'General',
       timestamp: now,
       status: input.initialStatus ?? 'PENDING',
       acknowledgedBy: null,

@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { EmergencyMapView } from '../../components/EmergencyMapView';
+import { QuickRoleBar } from '../../components/QuickRoleBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { SimulationBanner } from '../../components/SimulationBanner';
+import { COORDINATION_CONFIG } from '../../constants/config';
 import { getThemeColors, RADII, SPACING } from '../../constants/theme';
 import { listAvailableUsers } from '../../services/firebase/authService';
 import {
@@ -23,6 +25,12 @@ import {
 } from '../../services/location/locationService';
 import { activatePendingSOS, triggerSOSAlert } from '../../services/sos/sosService';
 import type { Incident, SOSAlert, UserProfile } from '../../types/models';
+import {
+  estimateTravelEtaSeconds,
+  formatDistance,
+  formatEtaEstimate,
+  haversineDistanceMeters,
+} from '../../utils/geo';
 
 const SIM_USERS: UserProfile[] = [
   {
@@ -78,6 +86,8 @@ const SIM_USERS: UserProfile[] = [
   },
 ];
 
+type MapTapMode = 'DROP_SOS' | 'MOVE_RESPONDER';
+
 export function JudgeDemoScreen() {
   const palette = getThemeColors(useColorScheme());
   const [livePos, setLivePos] = useState<SampleCoordinate>({
@@ -86,10 +96,14 @@ export function JudgeDemoScreen() {
     isSimulated: true,
     notice: 'Requesting live device GPS...',
   });
+  const [responderPos, setResponderPos] = useState(() =>
+    offsetCoordinates(FALLBACK_HUBBALLI_ANCHOR.latitude, FALLBACK_HUBBALLI_ANCHOR.longitude, 550, 420)
+  );
+  const [mapTapMode, setMapTapMode] = useState<MapTapMode>('DROP_SOS');
   const [watchingGps, setWatchingGps] = useState(true);
   const [incidents, setIncidents] = useState<{ incident: Incident; alerts: SOSAlert[] }[]>([]);
   const [statusLog, setStatusLog] = useState<string>(
-    'Acquiring your live GPS location for real-time coordination.'
+    'Acquiring live GPS. Tap anywhere on the map to drop an SOS or move responder!'
   );
   const [busy, setBusy] = useState(false);
 
@@ -102,10 +116,11 @@ export function JudgeDemoScreen() {
     getLiveCurrentPosition().then((pos) => {
       if (!active) return;
       setLivePos(pos);
+      setResponderPos(offsetCoordinates(pos.latitude, pos.longitude, 550, 420));
       setStatusLog(
         pos.isSimulated
-          ? pos.notice ?? 'Using Hubballi fallback coordinates.'
-          : `Live GPS locked (${pos.latitude.toFixed(5)}, ${pos.longitude.toFixed(5)}, ±${pos.accuracyMeters ?? '?'}m).`
+          ? pos.notice ?? 'Using Hubballi fallback coordinates. Tap map to drop alerts!'
+          : `Live GPS locked (${pos.latitude.toFixed(5)}, ${pos.longitude.toFixed(5)}, ±${pos.accuracyMeters ?? '?'}m). Tap map to interact!`
       );
     });
     listIncidentsWithAlerts(true).then((list) => {
@@ -122,6 +137,43 @@ export function JudgeDemoScreen() {
       setLivePos(pos);
     });
   }, [watchingGps]);
+
+  const handleMapTap = async (lat: number, lng: number) => {
+    if (mapTapMode === 'MOVE_RESPONDER') {
+      setResponderPos({ latitude: lat, longitude: lng });
+      setStatusLog(`Moved Responder to (${lat.toFixed(5)}, ${lng.toFixed(5)}) — ETAs updated live.`);
+      return;
+    }
+
+    if (busy) return;
+    setBusy(true);
+    try {
+      const bat = await readDeviceBattery();
+      const mapUser: UserProfile = {
+        ...SIM_USERS[0],
+        uid: `pin_${Date.now().toString(36)}`,
+        name: 'Map Pin User',
+      };
+      const pending = await triggerSOSAlert({
+        user: mapUser,
+        idempotencyKey: `map_tap_${Date.now()}`,
+        latitude: lat,
+        longitude: lng,
+        batteryPercentage: bat.batteryPercentage,
+        batterySimulated: bat.batterySimulated,
+        isSimulatedLocation: true,
+        category: 'General',
+        note: 'Dropped interactively on map',
+      });
+      const active = await activatePendingSOS(pending.alertId, mapUser.uid, mapUser);
+      setStatusLog(
+        `Dropped interactive SOS (${active.alertId.slice(0, 10)}) at ${lat.toFixed(5)}, ${lng.toFixed(5)} -> Incident ${active.incidentId ?? 'assigned'}.`
+      );
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleRefreshGps = async () => {
     const pos = await getLiveCurrentPosition();
@@ -141,7 +193,7 @@ export function JudgeDemoScreen() {
       await AsyncStorage.removeItem('@sosemergency/sim_location_updates_v1');
       await AsyncStorage.removeItem('@sosemergency/sim_responder_actions_v1');
       await AsyncStorage.removeItem('@sosemergency/sim_notifications_v1');
-      setStatusLog('Cleared active alerts, incidents, pings, and notifications.');
+      setStatusLog('Cleared all alerts, incidents, trajectories, and notifications.');
       await refresh();
     } finally {
       setBusy(false);
@@ -178,8 +230,8 @@ export function JudgeDemoScreen() {
     try {
       const ts = Date.now();
       const p1 = { latitude: livePos.latitude, longitude: livePos.longitude };
-      const p2 = offsetCoordinates(livePos.latitude, livePos.longitude, 120, 95); // ~153m
-      const p3 = offsetCoordinates(livePos.latitude, livePos.longitude, -140, -160); // ~212m
+      const p2 = offsetCoordinates(livePos.latitude, livePos.longitude, 120, 95);
+      const p3 = offsetCoordinates(livePos.latitude, livePos.longitude, -140, -160);
       const coords = [
         { user: SIM_USERS[0], ...p1 },
         { user: SIM_USERS[1], ...p2 },
@@ -209,7 +261,7 @@ export function JudgeDemoScreen() {
   const handleTriggerDistantUser = async () => {
     setBusy(true);
     try {
-      const distant = offsetCoordinates(livePos.latitude, livePos.longitude, 2600, 1900); // ~3.2km
+      const distant = offsetCoordinates(livePos.latitude, livePos.longitude, 2600, 1900);
       const pending = await triggerSOSAlert({
         user: SIM_USERS[3],
         idempotencyKey: `live_dist_${Date.now()}`,
@@ -279,16 +331,13 @@ export function JudgeDemoScreen() {
     }
   };
 
-  const handleResolveOneUser = async () => {
-    const firstOpen = incidents.flatMap((x) => x.alerts).find((a) => a.status === 'ACTIVE');
-    if (!firstOpen) {
-      setStatusLog('Trigger an active alert first to test independent resolution.');
-      return;
-    }
+  const handleInlineResponderAction = async (
+    alertId: string,
+    status: 'ACKNOWLEDGED' | 'EN_ROUTE' | 'RESOLVED'
+  ) => {
     setBusy(true);
     try {
       const users = await listAvailableUsers();
-      const responderPos = offsetCoordinates(livePos.latitude, livePos.longitude, 550, 420);
       const priya = users.find((u) => u.email === 'priya@sos.sim') ?? {
         uid: 'sim_resp_priya',
         name: 'Priya (Primary Responder)',
@@ -297,14 +346,16 @@ export function JudgeDemoScreen() {
         createdAt: 1700000000000,
         trustedContacts: [],
       };
-      await recordResponderAction({
-        alertId: firstOpen.alertId,
+      const res = await recordResponderAction({
+        alertId,
         responder: priya,
-        status: 'RESOLVED',
+        status,
         responderLatitude: responderPos.latitude,
         responderLongitude: responderPos.longitude,
       });
-      setStatusLog(`Resolved ONLY ${firstOpen.userId}; other alerts in the incident remain ACTIVE.`);
+      setStatusLog(
+        `Priya updated ${res.alert.userId} to ${status} (Dist: ${formatDistance(res.action.distanceMeters)}, ETA: ${formatEtaEstimate(res.action.etaSeconds)}).`
+      );
       await refresh();
     } finally {
       setBusy(false);
@@ -312,11 +363,11 @@ export function JudgeDemoScreen() {
   };
 
   const allAlerts = incidents.flatMap((x) => x.alerts);
-  const responderPreviewPin = offsetCoordinates(livePos.latitude, livePos.longitude, 550, 420);
 
   return (
     <ScreenContainer>
-      <SimulationBanner label="LIVE GPS & COORDINATION SIMULATION — No Real Emergency Services Contacted" />
+      <SimulationBanner label="LIVE GPS & INTERACTIVE COORDINATION — No Real Emergency Dispatch" />
+      <QuickRoleBar />
 
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <View style={styles.gpsHeader}>
@@ -338,25 +389,51 @@ export function JudgeDemoScreen() {
           </Pressable>
         </View>
 
-        <Pressable
-          onPress={() => setWatchingGps((w) => !w)}
-          style={[
-            styles.watchPill,
-            {
-              backgroundColor: watchingGps ? palette.emeraldSoft : palette.background,
-              borderColor: watchingGps ? palette.emerald : palette.border,
-            },
-          ]}
-        >
-          <Ionicons
-            name={watchingGps ? 'radio' : 'pause-circle-outline'}
-            size={15}
-            color={watchingGps ? palette.emerald : palette.textSecondary}
-          />
-          <Text style={[styles.watchText, { color: palette.textPrimary }]}>
-            Live GPS Stream: {watchingGps ? 'ACTIVE (Auto-updating)' : 'PAUSED'}
-          </Text>
-        </Pressable>
+        <View style={styles.toggleRow}>
+          <Pressable
+            onPress={() => setWatchingGps((w) => !w)}
+            style={[
+              styles.watchPill,
+              {
+                backgroundColor: watchingGps ? palette.emeraldSoft : palette.background,
+                borderColor: watchingGps ? palette.emerald : palette.border,
+              },
+            ]}
+          >
+            <Ionicons
+              name={watchingGps ? 'radio' : 'pause-circle-outline'}
+              size={15}
+              color={watchingGps ? palette.emerald : palette.textSecondary}
+            />
+            <Text style={[styles.watchText, { color: palette.textPrimary }]}>
+              GPS: {watchingGps ? 'LIVE' : 'PAUSED'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() =>
+              setMapTapMode((m) => (m === 'DROP_SOS' ? 'MOVE_RESPONDER' : 'DROP_SOS'))
+            }
+            style={[
+              styles.watchPill,
+              {
+                backgroundColor:
+                  mapTapMode === 'DROP_SOS' ? palette.emergencyRedSoft : palette.responderBlueSoft,
+                borderColor:
+                  mapTapMode === 'DROP_SOS' ? palette.emergencyRed : palette.responderBlue,
+              },
+            ]}
+          >
+            <Ionicons
+              name={mapTapMode === 'DROP_SOS' ? 'add-circle-outline' : 'navigate-outline'}
+              size={15}
+              color={mapTapMode === 'DROP_SOS' ? palette.emergencyRed : palette.responderBlue}
+            />
+            <Text style={[styles.watchText, { color: palette.textPrimary }]}>
+              {mapTapMode === 'DROP_SOS' ? 'Map Tap: Drop SOS' : 'Map Tap: Move Responder'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <EmergencyMapView
@@ -368,13 +445,19 @@ export function JudgeDemoScreen() {
           longitude: incident.representativeLongitude,
           totalUsers: incident.totalUsers,
         }))}
-        responderCoordinate={responderPreviewPin}
-        height={260}
+        responderCoordinate={responderPos}
+        height={265}
+        interactiveHint={
+          mapTapMode === 'DROP_SOS'
+            ? 'Interactive Map: Click anywhere on the street to drop a live SOS alert'
+            : 'Interactive Map: Click anywhere on the street to reposition Responder & ETA'
+        }
+        onMapSelectCoordinate={handleMapTap}
       />
 
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Text style={[styles.title, { color: palette.textPrimary }]}>
-          Live Multi-User Coordination Controls
+          Multi-User Scenario Quick Triggers
         </Text>
         <Text style={[styles.logText, { color: palette.responderBlue }]}>{statusLog}</Text>
 
@@ -422,13 +505,6 @@ export function JudgeDemoScreen() {
           </Pressable>
           <Pressable
             disabled={busy}
-            onPress={handleResolveOneUser}
-            style={[styles.btn, { backgroundColor: palette.emerald }]}
-          >
-            <Text style={styles.whiteBtnText}>6. Resolve 1 Alert (Keep Incident Open)</Text>
-          </Pressable>
-          <Pressable
-            disabled={busy}
             onPress={handleResetDemo}
             style={[styles.btn, { backgroundColor: palette.background, borderWidth: 1, borderColor: palette.border }]}
           >
@@ -439,11 +515,11 @@ export function JudgeDemoScreen() {
 
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Text style={[styles.title, { color: palette.textPrimary }]}>
-          Active &amp; Historical Incidents ({incidents.length})
+          Interactive Grouped Incidents ({incidents.length})
         </Text>
         {incidents.length === 0 ? (
           <Text style={[styles.meta, { color: palette.textSecondary }]}>
-            No incidents yet. Tap &ldquo;1. Trigger SOS at My Live Location&rdquo; above.
+            Click the OpenStreetMap above or tap &ldquo;1. Trigger SOS at My Live Location&rdquo;.
           </Text>
         ) : (
           incidents.map(({ incident, alerts }) => (
@@ -454,12 +530,59 @@ export function JudgeDemoScreen() {
               <Text style={[styles.incTitle, { color: palette.textPrimary }]}>
                 {incident.incidentId} &bull; {incident.incidentStatus} ({incident.totalUsers} users)
               </Text>
-              <Text style={[styles.meta, { color: palette.textSecondary }]}>
-                Members:{' '}
-                {alerts
-                  .map((a) => `${a.userId}[${a.status}${a.escalated ? '/ESC' : ''}]`)
-                  .join(', ')}
-              </Text>
+              {alerts.map((a) => {
+                const dist =
+                  a.latitude !== null && a.longitude !== null
+                    ? haversineDistanceMeters(
+                        responderPos.latitude,
+                        responderPos.longitude,
+                        a.latitude,
+                        a.longitude
+                      )
+                    : null;
+                const eta =
+                  dist !== null
+                    ? estimateTravelEtaSeconds(dist, COORDINATION_CONFIG.assumedResponderSpeedMps)
+                    : null;
+                return (
+                  <View key={a.alertId} style={[styles.memberRow, { borderTopColor: palette.border }]}>
+                    <Text style={[styles.meta, { color: palette.textPrimary }]}>
+                      {a.userId} &bull; <Text style={{ fontWeight: '800' }}>{a.status}</Text>
+                      {a.escalated ? ' (ESCALATED)' : ''} &bull; {formatDistance(dist)} (
+                      {formatEtaEstimate(eta)})
+                    </Text>
+                    {a.status !== 'RESOLVED' && a.status !== 'CANCELLED' && (
+                      <View style={styles.inlineBtns}>
+                        {a.status === 'ACTIVE' && (
+                          <Pressable
+                            disabled={busy}
+                            onPress={() => handleInlineResponderAction(a.alertId, 'ACKNOWLEDGED')}
+                            style={[styles.inlineBtn, { backgroundColor: palette.responderBlue }]}
+                          >
+                            <Text style={styles.inlineBtnDark}>Acknowledge</Text>
+                          </Pressable>
+                        )}
+                        {a.status === 'ACKNOWLEDGED' && (
+                          <Pressable
+                            disabled={busy}
+                            onPress={() => handleInlineResponderAction(a.alertId, 'EN_ROUTE')}
+                            style={[styles.inlineBtn, { backgroundColor: palette.amber }]}
+                          >
+                            <Text style={styles.inlineBtnDark}>En Route</Text>
+                          </Pressable>
+                        )}
+                        <Pressable
+                          disabled={busy}
+                          onPress={() => handleInlineResponderAction(a.alertId, 'RESOLVED')}
+                          style={[styles.inlineBtn, { backgroundColor: palette.emerald }]}
+                        >
+                          <Text style={styles.inlineBtnLight}>Resolve</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
             </View>
           ))
         )}
@@ -502,17 +625,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  toggleRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
   watchPill: {
+    flex: 1,
     minHeight: 38,
     borderWidth: 1,
     borderRadius: RADII.md,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
   },
   watchText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   title: {
@@ -547,10 +676,35 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: RADII.md,
     padding: SPACING.sm,
-    gap: 4,
+    gap: 6,
   },
   incTitle: {
     fontSize: 13,
+    fontWeight: '800',
+  },
+  memberRow: {
+    borderTopWidth: 1,
+    paddingTop: 6,
+    gap: 4,
+  },
+  inlineBtns: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  inlineBtn: {
+    minHeight: 34,
+    borderRadius: RADII.md,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+  },
+  inlineBtnDark: {
+    color: '#070B14',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  inlineBtnLight: {
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
   },
   meta: {

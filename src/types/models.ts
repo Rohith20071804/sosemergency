@@ -29,6 +29,8 @@ export interface UserProfile {
   trustedContacts: TrustedContact[];
 }
 
+export type EmergencyCategory = 'Medical' | 'Accident' | 'Harassment' | 'Fire' | 'General';
+
 export interface SOSAlert {
   alertId: string;
   userId: string;
@@ -40,6 +42,8 @@ export interface SOSAlert {
   batterySimulated: boolean;
   isSimulatedLocation: boolean;
   sharingStopped: boolean;
+  note?: string;
+  category?: EmergencyCategory;
   timestamp: number;
   status: SOSStatus;
   acknowledgedBy: string | null;

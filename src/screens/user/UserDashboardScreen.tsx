@@ -4,11 +4,14 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useColorScheme,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { EmergencyMapView } from '../../components/EmergencyMapView';
+import { QuickRoleBar } from '../../components/QuickRoleBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { SimulationBanner } from '../../components/SimulationBanner';
 import { COORDINATION_CONFIG } from '../../constants/config';
@@ -23,9 +26,11 @@ import {
   type SampleCoordinate,
 } from '../../services/location/locationService';
 import { getActiveSOSForUser, triggerSOSAlert } from '../../services/sos/sosService';
-import type { SOSAlert } from '../../types/models';
+import type { EmergencyCategory, SOSAlert } from '../../types/models';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'UserDashboard'>;
+
+const CATEGORIES: EmergencyCategory[] = ['General', 'Medical', 'Accident', 'Harassment', 'Fire'];
 
 export function UserDashboardScreen({ navigation }: Props) {
   const palette = getThemeColors(useColorScheme());
@@ -40,6 +45,9 @@ export function UserDashboardScreen({ navigation }: Props) {
     isSimulated: true,
   });
   const [activeAlert, setActiveAlert] = useState<SOSAlert | null>(null);
+  const [category, setCategory] = useState<EmergencyCategory>('General');
+  const [note, setNote] = useState('');
+  const [journeyRemainingS, setJourneyRemainingS] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +78,36 @@ export function UserDashboardScreen({ navigation }: Props) {
     };
   }, [navigation, user]);
 
+  useEffect(() => {
+    if (journeyRemainingS === null || activeAlert || !user) return;
+    const timer = setTimeout(() => {
+      if (journeyRemainingS <= 1) {
+        setJourneyRemainingS(null);
+        const idempotencyKey = `journey_${user.uid}_${Date.now()}`;
+        triggerSOSAlert({
+          user,
+          idempotencyKey,
+          latitude: liveLocation.latitude,
+          longitude: liveLocation.longitude,
+          batteryPercentage: battery.batteryPercentage,
+          batterySimulated: battery.batterySimulated,
+          isSimulatedLocation: liveLocation.isSimulated,
+          initialStatus: 'PENDING',
+          category,
+          note: note.trim() || 'Safe-journey check-in timer expired',
+        })
+          .then((pending) => {
+            setActiveAlert(pending);
+            navigation.navigate('SOSCountdown', { alertId: pending.alertId });
+          })
+          .catch(() => null);
+      } else {
+        setJourneyRemainingS((prev) => (prev !== null ? prev - 1 : null));
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [journeyRemainingS, activeAlert, user, liveLocation, battery, category, note, navigation]);
+
   const handleSOSPress = async () => {
     if (!user || busy) return;
     setError(null);
@@ -84,18 +122,18 @@ export function UserDashboardScreen({ navigation }: Props) {
         return;
       }
 
-      const freshPos = await getLiveCurrentPosition();
-      setLiveLocation(freshPos);
       const idempotencyKey = `tap_${user.uid}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const pending = await triggerSOSAlert({
         user,
         idempotencyKey,
-        latitude: freshPos.latitude,
-        longitude: freshPos.longitude,
+        latitude: liveLocation.latitude,
+        longitude: liveLocation.longitude,
         batteryPercentage: battery.batteryPercentage,
         batterySimulated: battery.batterySimulated,
-        isSimulatedLocation: freshPos.isSimulated,
+        isSimulatedLocation: liveLocation.isSimulated,
         initialStatus: 'PENDING',
+        category,
+        note: note.trim() || undefined,
       });
       setActiveAlert(pending);
       navigation.navigate('SOSCountdown', { alertId: pending.alertId });
@@ -109,6 +147,7 @@ export function UserDashboardScreen({ navigation }: Props) {
   return (
     <ScreenContainer>
       <SimulationBanner />
+      <QuickRoleBar />
 
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Text style={[styles.greeting, { color: palette.textPrimary }]}>
@@ -129,11 +168,26 @@ export function UserDashboardScreen({ navigation }: Props) {
           <Text style={[styles.telemetryText, { color: palette.textSecondary }]}>
             Location: {liveLocation.latitude.toFixed(5)}, {liveLocation.longitude.toFixed(5)}
             {liveLocation.isSimulated
-              ? ' (fallback)'
+              ? ' (tap map to adjust)'
               : ` • Live GPS (±${liveLocation.accuracyMeters ?? '?'}m)`}
           </Text>
         </View>
       </View>
+
+      <EmergencyMapView
+        alerts={activeAlert ? [activeAlert] : []}
+        userLocation={liveLocation}
+        height={180}
+        interactiveHint="Tap anywhere on map to reposition your active pin before SOS"
+        onMapSelectCoordinate={(lat, lng) =>
+          setLiveLocation({
+            latitude: lat,
+            longitude: lng,
+            accuracyMeters: 10,
+            isSimulated: true,
+          })
+        }
+      />
 
       {error && (
         <View
@@ -143,6 +197,48 @@ export function UserDashboardScreen({ navigation }: Props) {
           ]}
         >
           <Text style={[styles.errorText, { color: palette.textPrimary }]}>{error}</Text>
+        </View>
+      )}
+
+      {!activeAlert && (
+        <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
+            Emergency Type &amp; Note (Optional)
+          </Text>
+          <View style={styles.chipRow}>
+            {CATEGORIES.map((cat) => {
+              const selected = category === cat;
+              return (
+                <Pressable
+                  key={cat}
+                  onPress={() => setCategory(cat)}
+                  style={[
+                    styles.catChip,
+                    {
+                      borderColor: selected ? palette.emergencyRed : palette.border,
+                      backgroundColor: selected ? palette.emergencyRedSoft : palette.background,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.catChipText, { color: palette.textPrimary }]}>{cat}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            placeholder="Describe emergency (e.g. Feeling unsafe near gate)..."
+            placeholderTextColor={palette.textSecondary}
+            style={[
+              styles.input,
+              {
+                backgroundColor: palette.background,
+                borderColor: palette.border,
+                color: palette.textPrimary,
+              },
+            ]}
+          />
         </View>
       )}
 
@@ -164,7 +260,7 @@ export function UserDashboardScreen({ navigation }: Props) {
               Active SOS Session ({activeAlert.status})
             </Text>
             <Text style={[styles.activeResumeSub, { color: palette.textSecondary }]}>
-              Tap to view live emergency controls
+              Tap to view live tracking, SMS fallback &amp; resolution controls
             </Text>
           </Pressable>
         ) : (
@@ -202,6 +298,46 @@ export function UserDashboardScreen({ navigation }: Props) {
           </>
         )}
       </View>
+
+      {!activeAlert && (
+        <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <View style={styles.journeyHeader}>
+            <Text style={[styles.sectionLabel, { color: palette.textPrimary }]}>
+              Safe-Journey Check-In Timer
+            </Text>
+            {journeyRemainingS !== null && (
+              <Text style={[styles.journeyTimer, { color: palette.amber }]}>
+                {journeyRemainingS}s remaining
+              </Text>
+            )}
+          </View>
+          {journeyRemainingS === null ? (
+            <View style={styles.chipRow}>
+              {[15, 60].map((sec) => (
+                <Pressable
+                  key={sec}
+                  onPress={() => setJourneyRemainingS(sec)}
+                  style={[
+                    styles.journeyBtn,
+                    { backgroundColor: palette.responderBlueSoft, borderColor: palette.responderBlue },
+                  ]}
+                >
+                  <Text style={[styles.catChipText, { color: palette.textPrimary }]}>
+                    Start {sec}s Safe Check-In
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => setJourneyRemainingS(null)}
+              style={[styles.journeyConfirmBtn, { backgroundColor: palette.emerald }]}
+            >
+              <Text style={styles.whiteText}>Confirm Safe Arrival (Cancel Timer)</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
 
       <View style={styles.actionsGrid}>
         <Pressable
@@ -265,7 +401,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: RADII.lg,
     padding: SPACING.md,
-    gap: 6,
+    gap: 8,
   },
   greeting: {
     fontSize: 20,
@@ -274,15 +410,41 @@ const styles = StyleSheet.create({
   subText: {
     fontSize: 13,
   },
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   telemetryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 4,
   },
   telemetryText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  catChip: {
+    minHeight: 34,
+    borderWidth: 1,
+    borderRadius: RADII.full,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  catChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.sm,
+    fontSize: 13,
   },
   errorBox: {
     borderWidth: 1,
@@ -296,13 +458,13 @@ const styles = StyleSheet.create({
   sosCenter: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: SPACING.lg,
+    paddingVertical: SPACING.md,
     gap: SPACING.md,
   },
   sosButton: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
+    width: 184,
+    height: 184,
+    borderRadius: 92,
     borderWidth: 4,
     alignItems: 'center',
     justifyContent: 'center',
@@ -310,7 +472,7 @@ const styles = StyleSheet.create({
   },
   sosButtonText: {
     color: '#FFFFFF',
-    fontSize: 34,
+    fontSize: 32,
     fontWeight: '900',
     letterSpacing: 2,
     marginTop: 4,
@@ -340,6 +502,36 @@ const styles = StyleSheet.create({
   },
   activeResumeSub: {
     fontSize: 13,
+    textAlign: 'center',
+  },
+  journeyHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  journeyTimer: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  journeyBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.sm,
+  },
+  journeyConfirmBtn: {
+    minHeight: 44,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whiteText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
   actionsGrid: {
     flexDirection: 'row',
@@ -347,7 +539,7 @@ const styles = StyleSheet.create({
   },
   navBtn: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 50,
     borderWidth: 1,
     borderRadius: RADII.md,
     flexDirection: 'row',
@@ -356,7 +548,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   navBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
 });

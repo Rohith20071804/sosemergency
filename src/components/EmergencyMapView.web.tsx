@@ -13,6 +13,8 @@ interface Props {
   responderCoordinate?: { latitude: number; longitude: number } | null;
   userLocation?: LiveUserLocationPin | null;
   height?: number;
+  interactiveHint?: string;
+  onMapSelectCoordinate?: (latitude: number, longitude: number) => void;
 }
 
 const PULSE_CSS = `
@@ -22,7 +24,7 @@ const PULSE_CSS = `
   border-radius: 50%;
   background: #ef4444;
   border: 2px solid #ffffff;
-  box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.32);
+  box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.35);
 }
 .sos-web-gps {
   width: 14px;
@@ -44,11 +46,18 @@ export function EmergencyMapView({
   responderCoordinate,
   userLocation,
   height = 260,
+  interactiveHint,
+  onMapSelectCoordinate,
 }: Props) {
   const palette = getThemeColors(useColorScheme());
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const clickHandlerRef = useRef(onMapSelectCoordinate);
+
+  useEffect(() => {
+    clickHandlerRef.current = onMapSelectCoordinate;
+  }, [onMapSelectCoordinate]);
 
   useEffect(() => {
     if (typeof document !== 'undefined' && !document.getElementById('sos-leaflet-pulse-css')) {
@@ -64,6 +73,13 @@ export function EmergencyMapView({
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
+
+    map.on('click', (evt: L.LeafletMouseEvent) => {
+      clickHandlerRef.current?.(
+        Number(evt.latlng.lat.toFixed(6)),
+        Number(evt.latlng.lng.toFixed(6))
+      );
+    });
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -120,7 +136,7 @@ export function EmergencyMapView({
         fillOpacity: 0.95,
         weight: 2,
       })
-        .bindPopup('Responder Position')
+        .bindPopup('Responder Position (tap map to move)')
         .addTo(group);
     }
 
@@ -178,7 +194,7 @@ export function EmergencyMapView({
           }),
         })
           .bindPopup(
-            `<strong>${a.userId}</strong><br/>Status: ${a.status}<br/>Bat: ${a.batteryPercentage ?? '--'}%`
+            `<strong>${a.userId}</strong> (${a.category ?? 'General'})<br/>Status: ${a.status}<br/>Bat: ${a.batteryPercentage ?? '--'}%`
           )
           .addTo(group);
       }
@@ -196,11 +212,16 @@ export function EmergencyMapView({
       <div
         ref={containerRef}
         className={palette.mode === 'dark' ? 'sos-dark-map' : ''}
-        style={{ width: '100%', height }}
+        style={{
+          width: '100%',
+          height,
+          cursor: onMapSelectCoordinate ? 'crosshair' : 'grab',
+        }}
       />
       <View style={[styles.legend, { borderTopColor: palette.border }]}>
         <Text style={[styles.legendText, { color: palette.textSecondary }]}>
-          Live OpenStreetMap &bull; Blue: Live GPS &bull; Red: SOS &bull; Amber dashed: 500m Cluster
+          {interactiveHint ??
+            'OpenStreetMap • Blue: Live GPS • Red: SOS • Amber 500m: Cluster'}
         </Text>
       </View>
     </View>

@@ -24,6 +24,8 @@ interface Props {
   responderCoordinate?: { latitude: number; longitude: number } | null;
   userLocation?: LiveUserLocationPin | null;
   height?: number;
+  interactiveHint?: string;
+  onMapSelectCoordinate?: (latitude: number, longitude: number) => void;
 }
 
 export function EmergencyMapView({
@@ -33,6 +35,8 @@ export function EmergencyMapView({
   responderCoordinate,
   userLocation,
   height = 240,
+  interactiveHint,
+  onMapSelectCoordinate,
 }: Props) {
   const palette = getThemeColors(useColorScheme());
   const firstAlert = alerts.find((a) => a.latitude !== null && a.longitude !== null);
@@ -46,6 +50,12 @@ export function EmergencyMapView({
     <View style={[styles.container, { borderColor: palette.border, backgroundColor: palette.surface }]}>
       <MapView
         style={{ width: '100%', height }}
+        onPress={(evt) => {
+          if (onMapSelectCoordinate) {
+            const { latitude, longitude } = evt.nativeEvent.coordinate;
+            onMapSelectCoordinate(Number(latitude.toFixed(6)), Number(longitude.toFixed(6)));
+          }
+        }}
         region={{
           latitude: center.latitude,
           longitude: center.longitude,
@@ -126,7 +136,8 @@ export function EmergencyMapView({
       </MapView>
       <View style={[styles.legend, { borderTopColor: palette.border }]}>
         <Text style={[styles.legendText, { color: palette.textSecondary }]}>
-          Red: Individual SOS &bull; Amber 500m: Incident Cluster &bull; Blue: Live GPS / Responder
+          {interactiveHint ??
+            'Red: Individual SOS • Amber 500m: Incident Cluster • Blue: Live GPS / Responder'}
         </Text>
       </View>
     </View>
